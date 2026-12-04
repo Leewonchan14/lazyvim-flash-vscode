@@ -1,13 +1,38 @@
 import * as vscode from 'vscode';
-import { readConfig } from './config';
+import { readConfig, type FlashConfig } from './config';
+import { labelChars, labelDistance } from './core/labels';
+import { lineStartHits, wordStartHits } from './core/hints';
+import { findExactMatches, isCaseSensitiveQuery } from './core/search';
+import {
+  scopeHits,
+  symbolHits,
+  type SymbolHitLike,
+  type SymbolNodeLike,
+  type SymbolRangeLike,
+} from './core/symbols';
 import {
   DecorationManager,
   ZERO_DECORATION_COUNTS,
   type DecorationCounts,
 } from './decorations';
-import { computeFlashHits, type FlashSession } from './flash';
-import { formatFlashPrompt, formatStatus, StatusBar } from './status';
-import type { DebugState, LabeledHit, Phase } from './shared';
+import {
+  collectAllLines,
+  collectVisibleLines,
+  columnWidth,
+  computeHintLabels,
+  computeTextSearch,
+  labelKey,
+  type FlashSession,
+  type FlashSurface,
+} from './flash';
+import { formatFlashPrompt, formatStatus, searchModeOf, StatusBar } from './status';
+import type {
+  DebugState,
+  FlashMode,
+  LabeledHit,
+  Phase,
+  SearchHit,
+} from './shared';
 import { resolveSurfaceEditor, type SurfaceTabInput } from './surfaces';
 
 /** Text with no control/format/line-separator code points. */
@@ -18,10 +43,108 @@ function isPrintableText(text: string): boolean {
 
 /** Status-bar message shown when the active surface exposes no text editor. */
 const NO_EDITOR_MESSAGE = 'flash: 이 화면에서는 텍스트 편집기를 찾을 수 없습니다';
+const NO_SYMBOL_MESSAGE = 'flash: 심볼을 찾을 수 없습니다';
+const NO_SCOPE_MESSAGE = 'flash: 스코프를 찾을 수 없습니다';
+
+const MAX_ORIGIN_ENTRIES = 30;
+
+/** Hit with the extra metadata scope mode needs (multi-line range). */
+interface InternalHit extends SearchHit {
+  endLine?: number;
+  name?: string;
+}
+
+/** One restorable cursor/selection snapshot. */
+interface OriginEntry {
+  uri: vscode.Uri;
+  viewColumn: vscode.ViewColumn | undefined;
+  selections: vscode.Selection[];
+}
+
+/** Minimal structural view of the symbol values providers return. */
+interface RawSymbol {
+  name: string;
+  range?: vscode.Range;
+  selectionRange?: vscode.Range;
+  location?: { range: vscode.Range };
+  children?: RawSymbol[];
+}
+
+function copySelection(selection: vscode.Selection): vscode.Selection {
+  return new vscode.Selection(selection.anchor, selection.active);
+}
+
+function sameSelections(left: readonly vscode.Selection[], right: readonly vscode.Selection[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) {
+    if (!left[index].isEqual(right[index])) return false;
+  }
+  return true;
+}
+
+function toNodeLike(symbol: RawSymbol): SymbolNodeLike | null {
+  const enclosing = symbol.range ?? symbol.location?.range;
+  const selection = symbol.selectionRange ?? symbol.location?.range ?? enclosing;
+  if (!enclosing || !selection) return null;
+  const children = symbol.children
+    ?.map(toNodeLike)
+    .filter((child): child is SymbolNodeLike => child !== null);
+  return {
+    name: symbol.name,
+    range: {
+      start: { line: enclosing.start.line, character: enclosing.start.character },
+      end: { line: enclosing.end.line, character: enclosing.end.character },
+    },
+    selectionRange: {
+      start: { line: selection.start.line, character: selection.start.character },
+      end: { line: selection.end.line, character: selection.end.character },
+    },
+    children,
+  };
+}
+
+function toRangeLike(range: vscode.Range): SymbolRangeLike {
+  return {
+    start: { line: range.start.line, character: range.start.character },
+    end: { line: range.end.line, character: range.end.character },
+  };
+}
+
+/** Flatten `SelectionRange` parents of an executeSelectionRangeProvider result. */
+function flattenSelectionRanges(result: unknown): SymbolRangeLike[] {
+  const ranges: SymbolRangeLike[] = [];
+  if (!Array.isArray(result)) return ranges;
+  for (const group of result) {
+    if (group === null || typeof group !== 'object') continue;
+    const entries: unknown[] = Array.isArray(group) ? group : [group];
+    for (const entry of entries) {
+      let current = entry as { range?: vscode.Range; parent?: unknown } | undefined;
+      while (current && current.range) {
+        ranges.push(toRangeLike(current.range));
+        current = current.parent as typeof current;
+      }
+    }
+  }
+  return ranges;
+}
+
+function toInternalHit(like: SymbolHitLike, text: string): InternalHit {
+  const multiLine = like.endLine !== like.line;
+  return {
+    surface: 0,
+    line: like.line,
+    start: like.start,
+    end: like.end,
+    text,
+    endLine: multiLine ? like.endLine : undefined,
+    name: like.name,
+  };
+}
 
 /**
- * Flash-only controller. The editor captured at entry is authoritative:
- * decorations, distance and jumps never consult a later `activeTextEditor`.
+ * Flash controller. The editor captured at entry is authoritative; with
+ * multi-window text flash, every participating surface is decorated and a
+ * label jump focuses the hit's own editor.
  */
 class Controller implements vscode.Disposable {
   private phase: Phase = 'off';
@@ -31,12 +154,16 @@ class Controller implements vscode.Disposable {
   private readonly decorations = new DecorationManager();
   private readonly subscriptions: vscode.Disposable[] = [];
 
-  private decoratedEditor: vscode.TextEditor | null = null;
+  private decoratedEditors = new Set<vscode.TextEditor>();
   private decorationCounts: DecorationCounts = { ...ZERO_DECORATION_COUNTS };
   /** Last text editor that held focus; used when `activeTextEditor` is null. */
   private lastFocusedEditor: vscode.TextEditor | null = vscode.window.activeTextEditor ?? null;
   /** Guards delayed re-assertions of the last flash jump. */
   private jumpSeq = 0;
+  /** Restorable origin snapshots (max 30, newest last). */
+  private originHistory: OriginEntry[] = [];
+  /** Whole-document symbol candidates for the running symbol session. */
+  private symbolCandidates: InternalHit[] = [];
 
   constructor() {
     this.subscriptions.push(
@@ -50,34 +177,94 @@ class Controller implements vscode.Disposable {
 
   // ---------------------------------------------------------------- public
 
-  handleType(args: { text: string } | undefined): Promise<unknown> | unknown {
+  async handleType(args: { text: string } | undefined): Promise<unknown> {
     const text = args?.text ?? '';
     if (this.phase === 'flash') {
-      this.handleFlashText(text);
+      await this.handleFlashText(text);
       return undefined;
     }
     return vscode.commands.executeCommand('default:type', args ?? { text });
   }
 
   startFlash(): void {
+    this.startTextFlash(false);
+  }
+
+  startSelectionFlash(): void {
+    this.startTextFlash(true);
+  }
+
+  async startSymbolFlash(): Promise<void> {
     const editor = this.resolveFlashEditor();
     if (!editor) {
       void vscode.window.setStatusBarMessage(NO_EDITOR_MESSAGE, 2000);
       return;
     }
 
-    this.clearDecorations();
-    const selection = editor.selection;
-    this.flash = {
-      editor,
-      query: '',
-      anchor: selection.isEmpty ? null : selection.anchor,
-      entryCursor: selection.active,
-      allHits: [],
-      hits: [],
-    };
-    this.phase = 'flash';
-    this.recompute();
+    let raw: unknown;
+    try {
+      raw = await vscode.commands.executeCommand(
+        'vscode.executeDocumentSymbolProvider',
+        editor.document.uri
+      );
+    } catch {
+      raw = undefined;
+    }
+    const symbols = Array.isArray(raw) ? (raw as RawSymbol[]) : [];
+    const nodes = symbols
+      .filter((symbol) => symbol && typeof symbol.name === 'string')
+      .map(toNodeLike)
+      .filter((node): node is SymbolNodeLike => node !== null);
+    const likes = nodes.length > 0 ? symbolHits(nodes) : [];
+    if (likes.length === 0) {
+      void vscode.window.setStatusBarMessage(NO_SYMBOL_MESSAGE, 2000);
+      return;
+    }
+
+    this.symbolCandidates = likes.map((like) => toInternalHit(like, like.name));
+    this.beginSession('symbol', editor, '', null, false);
+  }
+
+  async startScopeFlash(): Promise<void> {
+    const editor = this.resolveFlashEditor();
+    if (!editor) {
+      void vscode.window.setStatusBarMessage(NO_EDITOR_MESSAGE, 2000);
+      return;
+    }
+
+    const cursor = editor.selection.active;
+    let raw: unknown;
+    try {
+      raw = await vscode.commands.executeCommand(
+        'vscode.executeSelectionRangeProvider',
+        editor.document.uri,
+        [cursor]
+      );
+    } catch {
+      raw = undefined;
+    }
+    const ranges = flattenSelectionRanges(raw);
+    const likes = ranges.length > 0 ? scopeHits(ranges) : [];
+    if (likes.length === 0) {
+      void vscode.window.setStatusBarMessage(NO_SCOPE_MESSAGE, 2000);
+      return;
+    }
+
+    const hits = likes.map((like) => toInternalHit(like, ''));
+    this.beginSession('scope', editor, '', null, false);
+    const session = this.flash;
+    if (session) {
+      session.surfaces[0].hits = hits;
+      this.recompute();
+    }
+  }
+
+  startLineHints(): void {
+    this.startHints('line');
+  }
+
+  startWordHints(): void {
+    this.startHints('word');
   }
 
   swapSelectionEnds(): void {
@@ -95,36 +282,134 @@ class Controller implements vscode.Disposable {
   backspace(): void {
     const session = this.flash;
     if (this.phase !== 'flash' || !session) return;
+    if (session.mode !== 'text' && session.mode !== 'symbol') return;
     // Removing the last UTF-16 unit is a no-op on an empty query: flash stays
     // alive. Honour JS `slice` semantics for surrogate pairs exactly.
     session.query = session.query.slice(0, -1);
+    session.prefill = false;
     this.recompute();
   }
 
-  acceptNearest(): void {
+  async acceptNearest(): Promise<void> {
     const session = this.flash;
     if (this.phase !== 'flash' || !session) return;
-    if (session.hits.length === 0) return;
-    this.jumpTo(session.hits[0]);
+    const nearest = this.nearestHit(session);
+    if (!nearest) return;
+    await this.jumpTo(nearest);
+  }
+
+  async backToOrigin(): Promise<void> {
+    if (this.flash) this.cancelFlash();
+    // Stop any pending jump re-assertion from overwriting the restore.
+    this.jumpSeq += 1;
+
+    while (this.originHistory.length > 0) {
+      const entry = this.originHistory.pop() as OriginEntry;
+      const uri = entry.uri.toString();
+      let editor = vscode.window.visibleTextEditors.find(
+        (candidate) => candidate.document.uri.toString() === uri
+      );
+      if (!editor) {
+        const document = vscode.workspace.textDocuments.find(
+          (candidate) => candidate.uri.toString() === uri
+        );
+        if (!document) continue; // Document closed: skip this entry.
+        const options: vscode.TextDocumentShowOptions = { preserveFocus: false, preview: false };
+        if (entry.viewColumn !== undefined) options.viewColumn = entry.viewColumn;
+        try {
+          editor = await vscode.window.showTextDocument(document, options);
+        } catch {
+          continue;
+        }
+      } else if (vscode.window.activeTextEditor !== editor) {
+        // A visible editor in another split still has to take focus back.
+        const options: vscode.TextDocumentShowOptions = { preserveFocus: false, preview: false };
+        if (editor.viewColumn !== undefined) options.viewColumn = editor.viewColumn;
+        try {
+          editor = await vscode.window.showTextDocument(editor.document, options);
+        } catch {
+          /* Keep the visible editor instance. */
+        }
+      }
+
+      editor.selections = entry.selections.map(copySelection);
+      editor.revealRange(
+        entry.selections[0],
+        vscode.TextEditorRevealType.InCenterIfOutsideViewport
+      );
+      this.syncUi();
+      return;
+    }
+    this.syncUi();
+  }
+
+  selectAllHits(): void {
+    const session = this.flash;
+    if (!session || session.mode !== 'text' || session.query.length === 0) return;
+    const primary = session.surfaces[0];
+    if (!primary || primary.hits.length === 0) return;
+
+    const unique = new Map<string, vscode.Selection>();
+    for (const hit of primary.hits) {
+      const key = `${hit.line}:${hit.start}:${hit.end}`;
+      if (unique.has(key)) continue;
+      unique.set(
+        key,
+        new vscode.Selection(
+          new vscode.Position(hit.line, hit.start),
+          new vscode.Position(hit.line, hit.end)
+        )
+      );
+    }
+
+    primary.editor.selections = [...unique.values()];
+    this.phase = 'off';
+    this.flash = null;
+    this.clearDecorations();
+    this.syncUi();
   }
 
   debugState(): DebugState {
     const session = this.flash;
-    return {
-      phase: this.phase,
-      searchMode: session ? 'exact' : null,
-      query: session ? session.query : '',
-      hits: session
-        ? session.hits.map((hit) => ({
+    const config = readConfig();
+
+    const hits: DebugState['hits'] = [];
+    const surfaces: DebugState['surfaces'] = [];
+    if (session) {
+      for (let index = 0; index < session.surfaces.length; index++) {
+        const surface = session.surfaces[index];
+        surfaces.push({
+          uri: surface.editor.document.uri.toString(),
+          hits: surface.hits.length,
+          labels: surface.labeled.length,
+        });
+        for (const hit of surface.labeled) {
+          hits.push({
             label: hit.label,
             line: hit.line,
             start: hit.start,
             end: hit.end,
             text: hit.text,
-          }))
-        : [],
+            surface: hit.surface ?? index,
+          });
+        }
+      }
+    }
+
+    return {
+      phase: this.phase,
+      mode: session?.mode ?? null,
+      searchMode: searchModeOf(session),
+      query: session ? session.query : '',
+      hits,
+      surfaces,
       decorations: { ...this.decorationCounts },
       statusText: formatStatus(this.phase, session),
+      canReturn: this.originHistory.length > 0,
+      historyDepth: this.originHistory.length,
+      labelPlacement: config.labelPlacement,
+      autoScroll: config.autoScroll,
+      multiWindow: config.multiWindow,
     };
   }
 
@@ -134,9 +419,79 @@ class Controller implements vscode.Disposable {
     this.clearDecorations();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.subscriptions.length = 0;
+    this.originHistory = [];
     this.decorations.dispose();
     this.status.dispose();
     void vscode.commands.executeCommand('setContext', 'lazyvimFlash.flashActive', false);
+    void vscode.commands.executeCommand('setContext', 'lazyvimFlash.canReturn', false);
+  }
+
+  // ------------------------------------------------------------- sessions
+
+  private beginSession(
+    mode: FlashMode,
+    editor: vscode.TextEditor,
+    query: string,
+    anchor: vscode.Position | null,
+    prefill: boolean
+  ): FlashSession {
+    this.clearDecorations();
+    const session: FlashSession = {
+      mode,
+      surfaces: [{ editor, hits: [], labeled: [] }],
+      primary: editor,
+      query,
+      anchor,
+      entryCursor: editor.selection.active,
+      previousLabels: new Map(),
+      autoScrolledQuery: null,
+      selectMode: false,
+      prefill,
+      lastQuery: '',
+    };
+    this.flash = session;
+    this.phase = 'flash';
+    this.recompute();
+    return session;
+  }
+
+  private startTextFlash(selectionMode: boolean): void {
+    const editor = this.resolveFlashEditor();
+    if (!editor) {
+      void vscode.window.setStatusBarMessage(NO_EDITOR_MESSAGE, 2000);
+      return;
+    }
+
+    const selection = editor.selection;
+    let query = '';
+    let prefill = false;
+    if (!selection.isEmpty && selection.start.line === selection.end.line) {
+      const selected = editor.document.getText(selection);
+      if (isPrintableText(selected)) {
+        query = selected;
+        prefill = true;
+      }
+    }
+    const anchor = selectionMode
+      ? selection.isEmpty
+        ? selection.active
+        : selection.anchor
+      : selection.isEmpty
+        ? null
+        : selection.anchor;
+
+    this.beginSession('text', editor, query, anchor, prefill);
+    const session = this.flash;
+    if (session) session.selectMode = selectionMode;
+  }
+
+  private startHints(mode: 'line' | 'word'): void {
+    const editor = this.resolveFlashEditor();
+    if (!editor) {
+      void vscode.window.setStatusBarMessage(NO_EDITOR_MESSAGE, 2000);
+      return;
+    }
+    this.beginSession(mode, editor, '', null, false);
   }
 
   // ------------------------------------------------------------- internals
@@ -150,35 +505,212 @@ class Controller implements vscode.Disposable {
     }
 
     const config = readConfig();
-    const result = computeFlashHits(session, config.labelCharset, config.smartCase);
-    session.allHits = result.hits;
-    session.hits = result.labeled;
+    const grew =
+      session.mode === 'text' &&
+      session.query.length > session.lastQuery.length &&
+      session.query.startsWith(session.lastQuery);
+    const reuse = config.labelReuse && grew;
 
-    this.decorationCounts = this.decorations.apply(
-      session.editor,
-      session.allHits,
-      session.hits,
-      formatFlashPrompt(session)
-    );
-    this.decoratedEditor = session.editor;
+    switch (session.mode) {
+      case 'text':
+        this.recomputeText(session, config, reuse);
+        break;
+      case 'symbol':
+        this.recomputeSymbol(session, config);
+        break;
+      case 'scope':
+        this.recomputeScope(session, config);
+        break;
+      case 'line':
+      case 'word':
+        this.recomputeHint(session, config);
+        break;
+    }
+
+    this.render(config);
     this.syncUi();
+    this.maybeAutoScroll(session, config);
   }
 
-  private handleFlashText(text: string): void {
+  private recomputeText(session: FlashSession, config: FlashConfig, reuse: boolean): void {
+    const previous = reuse ? session.previousLabels : undefined;
+    session.surfaces = this.buildTextSurfaces(session.primary, config);
+    const labeled = computeTextSearch(
+      session.surfaces,
+      session.query,
+      config.smartCase,
+      session.entryCursor,
+      config.labelCharset,
+      previous
+    );
+
+    session.previousLabels.clear();
+    for (const hit of labeled) session.previousLabels.set(labelKey(hit), hit.label);
+    session.lastQuery = session.query;
+  }
+
+  private recomputeSymbol(session: FlashSession, config: FlashConfig): void {
+    const needle = session.query.toLowerCase();
+    const filtered = this.symbolCandidates.filter((hit) =>
+      (hit.name ?? hit.text).toLowerCase().includes(needle)
+    );
+    const surface = session.surfaces[0] as FlashSurface;
+    for (const hit of filtered) hit.surface = 0;
+    computeHintLabels(surface, filtered, session.entryCursor, config.labelCharset);
+  }
+
+  private recomputeScope(session: FlashSession, config: FlashConfig): void {
+    const surface = session.surfaces[0] as FlashSurface;
+    const chars = labelChars(config.labelCharset);
+    const count = Math.min(chars.length, 26, surface.hits.length);
+    surface.labeled = [];
+    for (let index = 0; index < count; index++) {
+      surface.labeled.push({ ...surface.hits[index], label: chars[index], surface: 0 });
+    }
+  }
+
+  private recomputeHint(session: FlashSession, config: FlashConfig): void {
+    const surface = session.surfaces[0] as FlashSurface;
+    const lines = collectVisibleLines(surface.editor);
+    const hits =
+      session.mode === 'line' ? lineStartHits(lines) : wordStartHits(lines);
+    for (const hit of hits) hit.surface = 0;
+    computeHintLabels(surface, hits, session.entryCursor, config.labelCharset);
+  }
+
+  private buildTextSurfaces(primary: vscode.TextEditor, config: FlashConfig): FlashSurface[] {
+    const surfaces: FlashSurface[] = [{ editor: primary, hits: [], labeled: [] }];
+    if (!config.multiWindow || this.isDiffSurface()) return surfaces;
+
+    const seen = new Set([primary.document.uri.toString()]);
+    for (const editor of vscode.window.visibleTextEditors) {
+      const key = editor.document.uri.toString();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      surfaces.push({ editor, hits: [], labeled: [] });
+    }
+    return surfaces;
+  }
+
+  private isDiffSurface(): boolean {
+    const input = this.activeTabInput();
+    if (!input) return false;
+    if (Array.isArray(input.textDiffs)) return true;
+    return input.original !== undefined && input.modified !== undefined;
+  }
+
+  private maybeAutoScroll(session: FlashSession, config: FlashConfig): void {
+    if (session.mode !== 'text' || session.query.length === 0 || !config.autoScroll) return;
+    if (session.autoScrolledQuery === session.query) return;
+
+    let total = 0;
+    for (const surface of session.surfaces) total += surface.hits.length;
+    if (total > 0) return;
+
+    session.autoScrolledQuery = session.query;
+    const lines = collectAllLines(session.primary.document);
+    const hits = findExactMatches(lines, session.query, {
+      caseSensitive: isCaseSensitiveQuery(session.query, config.smartCase),
+    });
+    if (hits.length === 0) return;
+
+    const columns = columnWidth(lines);
+    const cursor = { line: session.entryCursor.line, character: session.entryCursor.character };
+    let nearest = hits[0];
+    let best = labelDistance(nearest, cursor, columns);
+    for (const hit of hits) {
+      const distance = labelDistance(hit, cursor, columns);
+      if (distance < best) {
+        best = distance;
+        nearest = hit;
+      }
+    }
+
+    const range = new vscode.Range(nearest.line, nearest.start, nearest.line, nearest.end);
+    session.primary.revealRange(range, vscode.TextEditorRevealType.InCenter);
+    this.waitForReveal(session, session.query, nearest.line, 0);
+  }
+
+  /** Recompute once the revealed line is rendered (bounded polling). */
+  private waitForReveal(
+    session: FlashSession,
+    query: string,
+    line: number,
+    attempt: number
+  ): void {
+    setTimeout(
+      () => {
+        if (this.flash !== session || session.query !== query) return;
+        const visible = session.primary.visibleRanges.some(
+          (range) => range.start.line <= line && range.end.line >= line
+        );
+        if (visible || attempt >= 10) {
+          this.recompute();
+          return;
+        }
+        this.waitForReveal(session, query, line, attempt + 1);
+      },
+      attempt === 0 ? 30 : 20
+    );
+  }
+
+  private render(config: FlashConfig): void {
+    const session = this.flash;
+    if (!session) return;
+
+    const counts: DecorationCounts = { ...ZERO_DECORATION_COUNTS };
+    const active = new Set<vscode.TextEditor>();
+    for (let index = 0; index < session.surfaces.length; index++) {
+      const surface = session.surfaces[index];
+      const applied = this.decorations.apply(
+        surface.editor,
+        surface.hits,
+        surface.labeled,
+        index === 0 ? formatFlashPrompt(session) : null,
+        config.labelPlacement
+      );
+      counts.match += applied.match;
+      counts.label += applied.label;
+      counts.prompt += applied.prompt;
+      active.add(surface.editor);
+      this.decoratedEditors.add(surface.editor);
+    }
+
+    for (const editor of [...this.decoratedEditors]) {
+      if (active.has(editor)) continue;
+      this.decorations.clear(editor);
+      this.decoratedEditors.delete(editor);
+    }
+    this.decorationCounts = counts;
+  }
+
+  private handleFlashText(text: string): Promise<void> | void {
     const session = this.flash;
     if (!session || text.length === 0) return;
+    switch (session.mode) {
+      case 'symbol':
+        return this.handleSymbolInput(session, text);
+      case 'scope':
+        return this.handleScopeInput(session, text);
+      case 'line':
+      case 'word':
+        return this.handleHintInput(session, text);
+      case 'text':
+      default:
+        return this.handleTextInput(session, text);
+    }
+  }
 
+  private async handleTextInput(session: FlashSession, text: string): Promise<void> {
     if (text.length === 1) {
-      const labeled = session.hits.find((hit) => hit.label === text);
+      const labeled = this.findLabel(session, text);
       if (labeled) {
-        this.jumpTo(labeled);
+        await this.jumpTo(labeled);
         return;
       }
 
       // Shift+label adds a cursor without changing the query or labels.
-      const extension = session.hits.find(
-        (hit) => hit.label !== text && hit.label.toUpperCase() === text
-      );
+      const extension = this.findShiftLabel(session, text);
       if (extension) {
         this.addCursorAt(extension);
         return;
@@ -186,8 +718,101 @@ class Controller implements vscode.Disposable {
     }
 
     if (!isPrintableText(text)) return;
+    // A single host `type` call delivers a whole chunk (tests, paste-like
+    // input). With a selection-prefilled query, the first chunk replaces it;
+    // real interactive typing arrives one character at a time and appends.
+    if (session.prefill && text.length > 1) session.query = text;
+    else session.query += text;
+    session.prefill = false;
+    this.recompute();
+  }
+
+  private async handleSymbolInput(session: FlashSession, text: string): Promise<void> {
+    if (text.length === 1) {
+      const labeled = this.findLabel(session, text);
+      if (labeled) {
+        await this.jumpTo(labeled);
+        return;
+      }
+      const extension = this.findShiftLabel(session, text);
+      if (extension) {
+        this.addCursorAt(extension);
+        return;
+      }
+    }
+    if (!isPrintableText(text)) return;
     session.query += text;
     this.recompute();
+  }
+
+  private async handleScopeInput(session: FlashSession, text: string): Promise<void> {
+    if (text.length !== 1) return;
+    const labeled = this.findLabel(session, text);
+    if (labeled) await this.jumpTo(labeled);
+  }
+
+  private async handleHintInput(session: FlashSession, text: string): Promise<void> {
+    if (text.length !== 1) return;
+    const labeled = this.findLabel(session, text);
+    if (labeled) await this.jumpTo(labeled);
+  }
+
+  private findLabel(session: FlashSession, label: string): LabeledHit | undefined {
+    for (const surface of session.surfaces) {
+      const hit = surface.labeled.find((candidate) => candidate.label === label);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  private findShiftLabel(session: FlashSession, text: string): LabeledHit | undefined {
+    for (const surface of session.surfaces) {
+      const hit = surface.labeled.find(
+        (candidate) => candidate.label !== text && candidate.label.toUpperCase() === text
+      );
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  private nearestHit(session: FlashSession): LabeledHit | undefined {
+    if (session.mode !== 'text') return session.surfaces[0]?.labeled[0];
+    const order = new Map<string, number>();
+    labelChars(readConfig().labelCharset).forEach((character, index) => {
+      order.set(character, index);
+    });
+    let nearest: LabeledHit | undefined;
+    let best = Number.POSITIVE_INFINITY;
+    for (const surface of session.surfaces) {
+      for (const hit of surface.labeled) {
+        const rank = order.get(hit.label) ?? Number.POSITIVE_INFINITY;
+        if (rank < best) {
+          best = rank;
+          nearest = hit;
+        }
+      }
+    }
+    return nearest;
+  }
+
+  private editorForHit(session: FlashSession, hit: LabeledHit): vscode.TextEditor {
+    return session.surfaces[hit.surface ?? 0]?.editor ?? session.primary;
+  }
+
+  private selectionForHit(session: FlashSession, hit: LabeledHit): vscode.Selection {
+    if (session.mode === 'scope') {
+      const endLine = (hit as InternalHit).endLine ?? hit.line;
+      return new vscode.Selection(
+        new vscode.Position(hit.line, hit.start),
+        new vscode.Position(endLine, hit.end)
+      );
+    }
+    const target = new vscode.Position(hit.line, hit.start);
+    if (session.selectMode) {
+      return new vscode.Selection(session.anchor ?? target, target);
+    }
+    if (session.anchor) return new vscode.Selection(session.anchor, target);
+    return new vscode.Selection(target, target);
   }
 
   /** Add a selection/cursor at `hit` and keep flash open. */
@@ -195,40 +820,63 @@ class Controller implements vscode.Disposable {
     const session = this.flash;
     if (!session) return;
 
-    const editor = session.editor;
-    const target = new vscode.Position(hit.line, hit.start);
-    const selection = session.anchor
-      ? new vscode.Selection(session.anchor, target)
-      : new vscode.Selection(target, target);
-
-    // The same position added twice is a no-op.
+    const editor = this.editorForHit(session, hit);
+    const selection = this.selectionForHit(session, hit);
     if (editor.selections.some((current) => current.isEqual(selection))) return;
     editor.selections = [...editor.selections, selection];
   }
 
-  private jumpTo(hit: LabeledHit): void {
+  private async jumpTo(hit: LabeledHit): Promise<void> {
     const session = this.flash;
     if (!session) return;
 
-    const editor = session.editor;
-    const target = new vscode.Position(hit.line, hit.start);
-    const anchor = session.anchor;
-    const before = editor.selection;
+    const targetEditor = this.editorForHit(session, hit);
+    const expected = this.selectionForHit(session, hit);
+    const before = targetEditor.selection;
+
+    this.pushOrigin(session.primary);
 
     this.phase = 'off';
     this.flash = null;
     this.clearDecorations();
 
-    const expected = anchor
-      ? new vscode.Selection(anchor, target)
-      : new vscode.Selection(target, target);
+    let editor = targetEditor;
+    if (vscode.window.activeTextEditor !== targetEditor) {
+      try {
+        editor = await vscode.window.showTextDocument(targetEditor.document, {
+          viewColumn: targetEditor.viewColumn,
+          preserveFocus: false,
+          preview: false,
+        });
+      } catch {
+        editor = targetEditor;
+      }
+    }
+
     editor.selection = expected;
     editor.revealRange(
-      new vscode.Range(target, target),
+      new vscode.Range(expected.start, expected.end),
       vscode.TextEditorRevealType.InCenterIfOutsideViewport
     );
     this.syncUi();
     this.reassertJumpSelection(editor, expected, before);
+  }
+
+  private pushOrigin(primary: vscode.TextEditor): void {
+    const selections = primary.selections.map(copySelection);
+    const uri = primary.document.uri;
+    const last = this.originHistory[this.originHistory.length - 1];
+    if (
+      last &&
+      last.uri.toString() === uri.toString() &&
+      last.viewColumn === primary.viewColumn &&
+      sameSelections(last.selections, selections)
+    ) {
+      return;
+    }
+
+    this.originHistory.push({ uri, viewColumn: primary.viewColumn, selections });
+    if (this.originHistory.length > MAX_ORIGIN_ENTRIES) this.originHistory.shift();
   }
 
   /**
@@ -264,10 +912,10 @@ class Controller implements vscode.Disposable {
   }
 
   private clearDecorations(): void {
-    if (this.decoratedEditor) {
-      this.decorations.clear(this.decoratedEditor);
-      this.decoratedEditor = null;
+    for (const editor of this.decoratedEditors) {
+      this.decorations.clear(editor);
     }
+    this.decoratedEditors.clear();
     this.decorationCounts = { ...ZERO_DECORATION_COUNTS };
   }
 
@@ -283,21 +931,28 @@ class Controller implements vscode.Disposable {
       'lazyvimFlash.flashActive',
       this.phase === 'flash'
     );
+    void vscode.commands.executeCommand(
+      'setContext',
+      'lazyvimFlash.canReturn',
+      this.originHistory.length > 0
+    );
   }
 
   // ------------------------------------------------------------- surfaces
 
-  /** The editor flash may use on the active surface. */
-  private resolveFlashEditor(): vscode.TextEditor | null {
-    // The shipped `TabInput` typings expose no multi-diff member.
-    const tabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
+  private activeTabInput(): SurfaceTabInput | undefined {
+    return vscode.window.tabGroups.activeTabGroup.activeTab?.input as
       | SurfaceTabInput
       | undefined;
+  }
+
+  /** The editor flash may use on the active surface. */
+  private resolveFlashEditor(): vscode.TextEditor | null {
     return resolveSurfaceEditor(
       vscode.window.activeTextEditor ?? null,
       this.lastFocusedEditor,
       vscode.window.visibleTextEditors,
-      tabInput
+      this.activeTabInput()
     );
   }
 
@@ -311,7 +966,9 @@ class Controller implements vscode.Disposable {
 
     const session = this.flash;
     if (!session) return;
-    if (next !== session.editor) this.cancelFlash();
+    // Any active-editor change away from the captured primary ends the flash
+    // (decorations on every touched surface are cleared by `cancelFlash`).
+    if (!next || next !== session.primary) this.cancelFlash();
   }
 
   private onSelectionChanged(event: vscode.TextEditorSelectionChangeEvent): void {
@@ -344,6 +1001,23 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('lazyvimFlash.flash', () => controller.startFlash()),
+    vscode.commands.registerCommand('lazyvimFlash.flashSelect', () =>
+      controller.startSelectionFlash()
+    ),
+    vscode.commands.registerCommand('lazyvimFlash.symbolFlash', () =>
+      controller.startSymbolFlash()
+    ),
+    vscode.commands.registerCommand('lazyvimFlash.scopeFlash', () =>
+      controller.startScopeFlash()
+    ),
+    vscode.commands.registerCommand('lazyvimFlash.lineHints', () => controller.startLineHints()),
+    vscode.commands.registerCommand('lazyvimFlash.wordHints', () => controller.startWordHints()),
+    vscode.commands.registerCommand('lazyvimFlash.backToOrigin', () =>
+      controller.backToOrigin()
+    ),
+    vscode.commands.registerCommand('lazyvimFlash.selectAllHits', () =>
+      controller.selectAllHits()
+    ),
     vscode.commands.registerCommand('lazyvimFlash.swapSelectionEnds', () =>
       controller.swapSelectionEnds()
     ),
