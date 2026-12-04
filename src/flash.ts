@@ -61,10 +61,11 @@ export function computeFlashHits(
   editor: vscode.TextEditor,
   session: FlashSession,
   labelCharset: string,
-  smartCase: boolean
+  smartCase: boolean,
+  trackedCursor?: vscode.Position | null
 ): { hits: SearchHit[]; labeled: LabeledHit[] } {
   const lines = collectVisibleLines(editor);
-  const cursor = editor.selection.active;
+  const cursor = trackedCursor ?? editor.selection.active;
   const cursorPosition = { line: cursor.line, character: cursor.character };
 
   let hits: SearchHit[] = [];
@@ -125,8 +126,11 @@ export function charLandingPosition(
 }
 
 /** `[\p{L}\p{N}_]+` run containing the cursor (or immediately before it at EOL). */
-export function wordUnderCursor(editor: vscode.TextEditor): string | null {
-  const cursor = editor.selection.active;
+export function wordUnderCursor(
+  editor: vscode.TextEditor,
+  position?: vscode.Position
+): string | null {
+  const cursor = position ?? editor.selection.active;
   const line = editor.document.lineAt(cursor.line).text;
   if (line.length === 0) return null;
 

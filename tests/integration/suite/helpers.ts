@@ -19,6 +19,36 @@ export async function tick(ms = 30): Promise<void> {
   await delay(ms);
 }
 
+/**
+ * Poll until `editor.selections` stops changing across two consecutive polls.
+ * The extension host's cached selection view can lag behind direct writes.
+ */
+export async function settleSelection(
+  editor: vscode.TextEditor,
+  timeoutMs = 800
+): Promise<void> {
+  const signature = (): string =>
+    JSON.stringify([
+      editor.selections.length,
+      ...editor.selections.map((selection) => [
+        selection.anchor.line,
+        selection.anchor.character,
+        selection.active.line,
+        selection.active.character,
+      ]),
+    ]);
+
+  const deadline = Date.now() + timeoutMs;
+  let previous = signature();
+  for (;;) {
+    await delay(15);
+    const current = signature();
+    if (current === previous) return;
+    previous = current;
+    if (Date.now() >= deadline) return;
+  }
+}
+
 export async function exec<T>(command: string, ...args: unknown[]): Promise<T> {
   return (await vscode.commands.executeCommand<T>(command, ...args)) as T;
 }
@@ -47,9 +77,10 @@ export async function openFixture(): Promise<vscode.TextEditor> {
 }
 
 /** `type` command route (the extension overrides `type` while nav is on). */
-export async function typeText(_editor: vscode.TextEditor, text: string): Promise<void> {
+export async function typeText(editor: vscode.TextEditor, text: string): Promise<void> {
   await exec('type', { text });
   await tick();
+  await settleSelection(editor);
 }
 
 export async function press(editor: vscode.TextEditor, char: string): Promise<void> {
@@ -59,16 +90,22 @@ export async function press(editor: vscode.TextEditor, char: string): Promise<vo
 export async function escape(): Promise<void> {
   await exec('lazyvimFlash.escape');
   await tick();
+  const editor = vscode.window.activeTextEditor;
+  if (editor) await settleSelection(editor);
 }
 
 export async function enter(): Promise<void> {
   await exec('lazyvimFlash.acceptNearest');
   await tick();
+  const editor = vscode.window.activeTextEditor;
+  if (editor) await settleSelection(editor);
 }
 
 export async function backspace(): Promise<void> {
   await exec('lazyvimFlash.backspace');
   await tick();
+  const editor = vscode.window.activeTextEditor;
+  if (editor) await settleSelection(editor);
 }
 
 export async function debugState(): Promise<DebugState> {
@@ -79,6 +116,8 @@ export async function debugState(): Promise<DebugState> {
 export async function toggleNav(): Promise<void> {
   await exec('lazyvimFlash.toggleNavMode');
   await tick();
+  const editor = vscode.window.activeTextEditor;
+  if (editor) await settleSelection(editor);
 }
 
 /** Leave every nav-layer phase and any flash session, then report the state. */

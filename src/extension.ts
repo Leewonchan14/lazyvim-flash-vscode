@@ -65,9 +65,23 @@ class Controller implements vscode.Disposable {
   private applying = false;
   private applyingTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /**
+   * Authoritative nav-layer positions. The editor host's cached
+   * `editor.selection` lags behind direct writes during rapid `type` bursts,
+   * so motions compute from these until the host acknowledges the write.
+   */
+  private navCursor: vscode.Position | null = null;
+  private navAnchor: vscode.Position | null = null;
+  private lastNavWriteAt = 0;
+  /**
+   * Selections written by the nav layer not yet echoed back by the host.
+   * A late echo of an older write must not be mistaken for an external move.
+   */
+  private recentNavWrites: { selection: vscode.Selection; at: number }[] = [];
+
   constructor() {
     this.subscriptions.push(
-      vscode.window.onDidChangeActiveTextEditor(() => this.endAll()),
+      vscode.window.onDidChangeActiveTextEditor((next) => this.onActiveEditorChanged(next)),
       vscode.workspace.onDidChangeTextDocument(() => this.onDocumentChanged()),
       vscode.workspace.onDidChangeConfiguration((event) => this.onConfigurationChanged(event)),
       vscode.window.onDidChangeTextEditorSelection((event) => this.onSelectionChanged(event))
@@ -126,6 +140,7 @@ class Controller implements vscode.Disposable {
     let restorePhase: NavRestorePhase;
     let anchor: vscode.Position | null;
     let linewise: boolean;
+    const cursor = this.readCursor(editor);
 
     if (previousSession) {
       restorePhase = previousSession.restorePhase;
@@ -136,13 +151,18 @@ class Controller implements vscode.Disposable {
         previousPhase === 'nav' || previousPhase === 'visual' || previousPhase === 'visualLine'
           ? previousPhase
           : 'off';
-      const selection = editor.selection;
+      const hasTrackedSelection = this.navAnchor !== null && !this.navAnchor.isEqual(cursor);
       anchor =
-        previousPhase === 'visual' || previousPhase === 'visualLine' || !selection.isEmpty
-          ? selection.anchor
+        previousPhase === 'visual' ||
+        previousPhase === 'visualLine' ||
+        hasTrackedSelection ||
+        !editor.selection.isEmpty
+          ? this.readAnchor(editor)
           : null;
       linewise = previousPhase === 'visualLine';
     }
+    this.navCursor = cursor;
+    this.navAnchor = anchor;
 
     const charKind = mode === 'char' ? options.charKind ?? null : null;
     const charTarget = mode === 'char' ? options.charTarget ?? null : null;
@@ -155,7 +175,7 @@ class Controller implements vscode.Disposable {
       anchor,
       linewise,
       restorePhase,
-      entryCursor: editor.selection.active,
+      entryCursor: cursor,
       allHits: [],
       hits: [],
     };
@@ -173,7 +193,7 @@ class Controller implements vscode.Disposable {
   startWordFlash(): void {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
-    const word = wordUnderCursor(editor);
+    const word = wordUnderCursor(editor, this.readCursor(editor));
     if (!word) return;
     this.startFlash('exact', { query: word });
   }
@@ -192,23 +212,19 @@ class Controller implements vscode.Disposable {
   swapSelectionEnds(): void {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
-    const selection = editor.selection;
+    const active = this.readCursor(editor);
+    const anchor = this.readAnchor(editor);
 
     if (this.phase === 'visualLine') {
-      this.setSelection(() => {
-        editor.selection = linewiseSelection(
-          editor.document,
-          selection.active.line,
-          selection.anchor.line
-        );
-      });
+      this.writeNavSelection(
+        editor,
+        linewiseSelection(editor.document, active.line, anchor.line)
+      );
       return;
     }
 
-    if (selection.isEmpty) return;
-    this.setSelection(() => {
-      editor.selection = new vscode.Selection(selection.active, selection.anchor);
-    });
+    if (active.isEqual(anchor)) return;
+    this.writeNavSelection(editor, new vscode.Selection(active, anchor));
   }
 
   escape(): void {
@@ -225,18 +241,16 @@ class Controller implements vscode.Disposable {
     }
 
     if (this.phase === 'visual' || this.phase === 'visualLine') {
-      const active = editor.selection.active;
-      this.setSelection(() => {
-        editor.selection = new vscode.Selection(active, active);
-      });
       this.phase = 'nav';
       this.pendingG = false;
+      this.collapseToCursor(editor);
       this.syncUi();
       return;
     }
 
     this.phase = 'off';
     this.pendingG = false;
+    this.clearNavTracking();
     this.restoreCursorStyle();
     this.syncUi();
   }
@@ -284,7 +298,7 @@ class Controller implements vscode.Disposable {
     this.pendingG = false;
     const targetLine = Math.min(
       editor.document.lineCount - 1,
-      editor.selection.active.line + 1
+      this.readCursor(editor).line + 1
     );
     this.setActivePosition(editor, new vscode.Position(targetLine, 0));
   }
@@ -293,7 +307,7 @@ class Controller implements vscode.Disposable {
     const editor = vscode.window.activeTextEditor;
     if (!editor || !this.isNavPhase()) return;
     this.pendingG = false;
-    const target = moveLeft(editor.document, editor.selection.active);
+    const target = moveLeft(editor.document, this.readCursor(editor));
     this.setActivePosition(editor, target);
   }
 
@@ -302,7 +316,7 @@ class Controller implements vscode.Disposable {
     if (!editor || !this.isNavPhase()) return;
     this.pendingG = false;
 
-    const active = editor.selection.active;
+    const active = this.readCursor(editor);
     const delta = halfPageLineDelta(editor);
     const targetLine = Math.max(
       0,
@@ -418,9 +432,17 @@ class Controller implements vscode.Disposable {
     this.flash = null;
     this.phase = 'off';
     this.pendingG = false;
+    this.clearNavTracking();
     this.clearDecorations();
     this.restoreCursorStyle();
     this.syncUi();
+  }
+
+  private clearNavTracking(): void {
+    this.navCursor = null;
+    this.navAnchor = null;
+    this.lastNavWriteAt = 0;
+    this.recentNavWrites.length = 0;
   }
 
   private clearDecorations(): void {
@@ -437,6 +459,7 @@ class Controller implements vscode.Disposable {
     this.clearDecorations();
     this.phase = phase;
     if (phase === 'off') {
+      this.clearNavTracking();
       this.restoreCursorStyle();
     } else {
       const editor = vscode.window.activeTextEditor;
@@ -460,7 +483,13 @@ class Controller implements vscode.Disposable {
       return;
     }
     const config = readConfig();
-    const result = computeFlashHits(editor, session, config.labelCharset, config.smartCase);
+    const result = computeFlashHits(
+      editor,
+      session,
+      config.labelCharset,
+      config.smartCase,
+      this.navCursor
+    );
     session.allHits = result.hits;
     session.hits = result.labeled;
 
@@ -468,7 +497,8 @@ class Controller implements vscode.Disposable {
       editor,
       session.allHits,
       session.hits,
-      formatFlashPrompt(session)
+      formatFlashPrompt(session),
+      session.mode === 'char'
     );
     this.decoratedEditor = editor;
     this.syncUi();
@@ -542,25 +572,26 @@ class Controller implements vscode.Disposable {
     const target = charLandingPosition(editor, session, hit);
     const extending = session.anchor !== null;
 
-    this.setSelection(() => {
-      if (extending && session.anchor) {
-        editor.selection = session.linewise
+    const selection =
+      extending && session.anchor
+        ? session.linewise
           ? linewiseSelection(editor.document, session.anchor.line, target.line)
-          : new vscode.Selection(session.anchor, target);
-      } else {
-        editor.selection = new vscode.Selection(target, target);
-      }
-    });
-    editor.revealRange(
-      new vscode.Range(target, target),
-      vscode.TextEditorRevealType.InCenterIfOutsideViewport
-    );
+          : new vscode.Selection(session.anchor, target)
+        : new vscode.Selection(target, target);
 
     const nextPhase: Phase = extending
       ? session.linewise
         ? 'visualLine'
         : 'visual'
       : session.restorePhase;
+
+    this.phase = nextPhase;
+    this.writeNavSelection(editor, selection);
+    editor.revealRange(
+      new vscode.Range(target, target),
+      vscode.TextEditorRevealType.InCenterIfOutsideViewport
+    );
+
     this.finishFlash(nextPhase);
   }
 
@@ -594,6 +625,76 @@ class Controller implements vscode.Disposable {
         this.applyingTimer = undefined;
       }, 0);
     }
+  }
+
+  // ---------------------------------------------------- tracked positions
+
+  /** Authoritative cursor for motion math; editor reads lag during bursts. */
+  private readCursor(editor: vscode.TextEditor): vscode.Position {
+    return this.navCursor ?? editor.selection.active;
+  }
+
+  private readAnchor(editor: vscode.TextEditor): vscode.Position {
+    return this.navAnchor ?? editor.selection.anchor;
+  }
+
+  /** Write a nav-layer selection and remember it synchronously. */
+  private writeNavSelection(editor: vscode.TextEditor, selection: vscode.Selection): void {
+    this.setSelection(() => {
+      editor.selection = selection;
+    });
+    this.trackNavSelection(selection);
+  }
+
+  private collapseToCursor(editor: vscode.TextEditor): void {
+    const cursor = this.readCursor(editor);
+    this.writeNavSelection(editor, new vscode.Selection(cursor, cursor));
+  }
+
+  private trackNavSelection(selection: vscode.Selection): void {
+    if (this.phase === 'off') return;
+    this.navCursor = selection.active;
+    const keepsAnchor =
+      !selection.isEmpty || this.phase === 'visual' || this.phase === 'visualLine';
+    this.navAnchor = keepsAnchor ? selection.anchor : null;
+    this.lastNavWriteAt = Date.now();
+    this.recentNavWrites.push({ selection, at: this.lastNavWriteAt });
+    if (this.recentNavWrites.length > 16) this.recentNavWrites.shift();
+  }
+
+  private selectionMatchesTracked(selection: vscode.Selection): boolean {
+    if (!this.navCursor || !this.navCursor.isEqual(selection.active)) return false;
+    if (this.navAnchor) return this.navAnchor.isEqual(selection.anchor);
+    return selection.isEmpty;
+  }
+
+  /**
+   * Adopt an external selection (mouse, arrow keys, programmatic move) unless
+   * it is the echo of one of our own writes. Late echoes of older writes are
+   * dropped; once every write is acknowledged, external moves re-sync at once.
+   */
+  private syncTrackedSelection(selection: vscode.Selection): void {
+    const now = Date.now();
+    if (now - this.lastNavWriteAt > 120) this.recentNavWrites.length = 0;
+    this.recentNavWrites = this.recentNavWrites.filter(
+      (write) => now - write.at <= 120
+    );
+
+    if (this.selectionMatchesTracked(selection)) {
+      this.recentNavWrites.length = 0;
+      return;
+    }
+
+    const echoIndex = this.recentNavWrites.findIndex((write) =>
+      selection.isEqual(write.selection)
+    );
+    if (echoIndex >= 0) {
+      this.recentNavWrites.splice(0, echoIndex + 1);
+      return;
+    }
+
+    this.navCursor = selection.active;
+    this.navAnchor = selection.isEmpty ? null : selection.anchor;
   }
 
   // ----------------------------------------------------------------- nav
@@ -659,7 +760,7 @@ class Controller implements vscode.Disposable {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
     const document = editor.document;
-    const active = editor.selection.active;
+    const active = this.readCursor(editor);
 
     let target: vscode.Position;
     switch (key) {
@@ -710,51 +811,27 @@ class Controller implements vscode.Disposable {
   }
 
   private setActivePosition(editor: vscode.TextEditor, target: vscode.Position): void {
-    const phase = this.phase;
-    this.setSelection(() => {
-      if (phase === 'visualLine') {
-        editor.selection = linewiseSelection(
-          editor.document,
-          editor.selection.anchor.line,
-          target.line
-        );
-      } else if (phase === 'visual') {
-        editor.selection = new vscode.Selection(editor.selection.anchor, target);
-      } else {
-        editor.selection = new vscode.Selection(target, target);
-      }
-    });
+    let selection: vscode.Selection;
+    if (this.phase === 'visualLine') {
+      selection = linewiseSelection(
+        editor.document,
+        this.readAnchor(editor).line,
+        target.line
+      );
+    } else if (this.phase === 'visual') {
+      selection = new vscode.Selection(this.readAnchor(editor), target);
+    } else {
+      selection = new vscode.Selection(target, target);
+    }
+    this.writeNavSelection(editor, selection);
   }
 
   private toggleVisual(): void {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
 
-    if (this.phase === 'visual') {
-      const active = editor.selection.active;
-      this.setSelection(() => {
-        editor.selection = new vscode.Selection(active, active);
-      });
-      this.phase = 'nav';
-      this.syncUi();
-      return;
-    }
-
-    if (this.phase === 'visualLine') {
-      const active = editor.selection.active;
-      this.setSelection(() => {
-        editor.selection = new vscode.Selection(active, active);
-      });
-      this.phase = 'visual';
-      this.syncUi();
-      return;
-    }
-
-    const active = editor.selection.active;
-    this.setSelection(() => {
-      editor.selection = new vscode.Selection(active, active);
-    });
-    this.phase = 'visual';
+    this.phase = this.phase === 'visual' ? 'nav' : 'visual';
+    this.collapseToCursor(editor);
     this.syncUi();
   }
 
@@ -763,29 +840,42 @@ class Controller implements vscode.Disposable {
     if (!editor) return;
 
     if (this.phase === 'visualLine') {
-      const active = editor.selection.active;
-      this.setSelection(() => {
-        editor.selection = new vscode.Selection(active, active);
-      });
       this.phase = 'nav';
+      this.collapseToCursor(editor);
       this.syncUi();
       return;
     }
 
-    const selection = editor.selection;
-    const anchorLine =
-      this.phase === 'visual' ? selection.anchor.line : selection.active.line;
-    const activeLine = selection.active.line;
-    this.setSelection(() => {
-      editor.selection = linewiseSelection(editor.document, anchorLine, activeLine);
-    });
+    const cursor = this.readCursor(editor);
+    const anchorLine = this.phase === 'visual' ? this.readAnchor(editor).line : cursor.line;
     this.phase = 'visualLine';
+    this.writeNavSelection(
+      editor,
+      linewiseSelection(editor.document, anchorLine, cursor.line)
+    );
     this.syncUi();
   }
 
   // -------------------------------------------------------------- events
 
+  private onActiveEditorChanged(next: vscode.TextEditor | undefined): void {
+    if (
+      next !== undefined &&
+      this.cursorOwner?.editor === next &&
+      this.isNavMode()
+    ) {
+      return;
+    }
+    if (this.phase === 'off') {
+      this.clearNavTracking();
+      this.restoreCursorStyle();
+      return;
+    }
+    this.endAll();
+  }
+
   private onDocumentChanged(): void {
+    this.clearNavTracking();
     if (!this.flash) return;
     this.cancelFlash();
   }
@@ -802,8 +892,16 @@ class Controller implements vscode.Disposable {
 
   private onSelectionChanged(event: vscode.TextEditorSelectionChangeEvent): void {
     if (this.pendingG && !this.flash) this.pendingG = false;
-    if (!this.flash || this.applying) return;
     const editor = vscode.window.activeTextEditor;
+    if (
+      editor &&
+      event.textEditor === editor &&
+      this.phase !== 'off' &&
+      event.selections.length > 0
+    ) {
+      this.syncTrackedSelection(event.selections[0]);
+    }
+    if (!this.flash || this.applying) return;
     if (!editor || event.textEditor !== editor) return;
     this.recompute(editor);
   }

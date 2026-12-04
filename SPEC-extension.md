@@ -271,9 +271,17 @@ Create decoration types once per extension activation (dispose on deactivate):
 - prompt: `after` attachment with a dark translucent background
   (`rgba(28, 28, 28, 0.92)`), color `#ffb26b`, border
   `1px solid rgba(255, 158, 46, 0.45)`, text as described above.
+- Exactly one badge per labeled hit. exact / fuzzy flash applies the badge
+  ranges to the `label` type and leaves `charHint` empty; char flash
+  (`f`/`F`/`t`/`T`) applies them to `charHint` and leaves `label` empty.
+  Never set the same badge ranges on both types — that renders two identical
+  badges side by side.
 - Label badges must appear at the hit start character (left edge of the
   match); when a hit is a multi-character exact match, the badge sits on the
   first character and the match background covers the whole range.
+- Decoration counts report what was actually applied: `match` = all hit
+  ranges, `label` = number of exact/fuzzy badges, `charHint` = number of
+  char-mode badges (exactly one of `label`/`charHint` is non-zero), `prompt` = 1.
 - While a flash is open, set `editor.options.cursorStyle` to
   `vscode.TextEditorCursorStyle.Block`; in nav mode also Block. Remember the
   previous value per editor and restore it when the layer ends, when switching

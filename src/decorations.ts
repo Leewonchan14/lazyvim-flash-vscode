@@ -55,7 +55,8 @@ export class DecorationManager implements vscode.Disposable {
     editor: vscode.TextEditor,
     hits: readonly SearchHit[],
     labeled: readonly LabeledHit[],
-    promptText: string
+    promptText: string,
+    charMode: boolean
   ): DecorationCounts {
     const matchRanges = hits.map(
       (hit) => new vscode.Range(hit.line, hit.start, hit.line, hit.end)
@@ -71,17 +72,22 @@ export class DecorationManager implements vscode.Disposable {
     const promptCharacter = Math.max(0, lineText.length - 1);
     const promptRange = new vscode.Range(activeLine, promptCharacter, activeLine, promptCharacter);
 
+    // Exactly one badge per labeled hit: char flash renders on charHintType,
+    // exact/fuzzy flash on labelType. The other type stays empty.
+    const labelBadges = charMode ? [] : badgeOptions;
+    const charHintBadges = charMode ? badgeOptions : [];
+
     editor.setDecorations(this.matchType, matchRanges);
-    editor.setDecorations(this.labelType, badgeOptions);
-    editor.setDecorations(this.charHintType, badgeOptions);
+    editor.setDecorations(this.labelType, labelBadges);
+    editor.setDecorations(this.charHintType, charHintBadges);
     editor.setDecorations(this.promptType, [
       { range: promptRange, renderOptions: { after: { contentText: promptText } } },
     ]);
 
     return {
       match: matchRanges.length,
-      label: badgeOptions.length,
-      charHint: badgeOptions.length,
+      label: labelBadges.length,
+      charHint: charHintBadges.length,
       prompt: 1,
     };
   }

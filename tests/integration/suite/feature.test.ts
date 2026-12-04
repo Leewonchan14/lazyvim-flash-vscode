@@ -16,6 +16,7 @@ import {
   lineText,
   press,
   setCursor,
+  settleSelection,
   tick,
   toggleNav,
   typeText,
@@ -93,7 +94,7 @@ describe('feature', () => {
     assert.deepEqual(state.decorations, {
       match: 6,
       label: 6,
-      charHint: 6,
+      charHint: 0,
       prompt: 1,
     });
     assert.match(state.statusText, /s: flash/);
@@ -685,6 +686,41 @@ describe('feature', () => {
     assertPosition(editor.selection.anchor, 3, 4);
     assertPosition(editor.selection.active, 1, 2);
 
+    assertPristine(editor, originalText);
+  });
+
+  it('rapid repeated motions keep every keystroke', async () => {
+    const editor = await freshFixture();
+    const originalText = editor.document.getText();
+
+    await enterNav(editor);
+    setCursor(editor, 0, 0);
+    await tick();
+
+    for (let i = 0; i < 10; i += 1) {
+      await exec('type', { text: 'l' });
+      if (i < 9) await tick(10);
+    }
+    await settleSelection(editor);
+    assert.equal(editor.selection.active.line, 0, 'rapid l presses stay on line 0');
+    assert.equal(
+      editor.selection.active.character,
+      10,
+      'ten rapid l presses must advance ten columns'
+    );
+
+    for (let i = 0; i < 10; i += 1) {
+      await exec('type', { text: 'h' });
+      if (i < 9) await tick(10);
+    }
+    await settleSelection(editor);
+    assert.equal(
+      editor.selection.active.character,
+      0,
+      'ten rapid h presses must return to column 0'
+    );
+
+    await ensureOff(editor);
     assertPristine(editor, originalText);
   });
 
