@@ -30,21 +30,66 @@ export interface SymbolHitLike {
 
 /** Depth-first flattening, document order. */
 export function flattenSymbols(
-  _symbols: readonly SymbolNodeLike[]
+  symbols: readonly SymbolNodeLike[]
 ): SymbolNodeLike[] {
-  throw new Error('flattenSymbols is implemented in the v41-symbols worktree');
+  const flat: SymbolNodeLike[] = [];
+  const visit = (nodes: readonly SymbolNodeLike[]): void => {
+    for (const node of nodes) {
+      flat.push(node);
+      if (node.children && node.children.length > 0) visit(node.children);
+    }
+  };
+  visit(symbols);
+  return flat;
 }
 
 /** One hit per symbol, on its name (`selectionRange`). */
 export function symbolHits(
-  _symbols: readonly SymbolNodeLike[]
+  symbols: readonly SymbolNodeLike[]
 ): SymbolHitLike[] {
-  throw new Error('symbolHits is implemented in the v41-symbols worktree');
+  return flattenSymbols(symbols).map((symbol) => ({
+    name: symbol.name,
+    line: symbol.selectionRange.start.line,
+    start: symbol.selectionRange.start.character,
+    endLine: symbol.selectionRange.end.line,
+    end: symbol.selectionRange.end.character,
+  }));
 }
 
-/** Enclosing ranges → hits, innermost (smallest) first. */
+/**
+ * Enclosing ranges → hits, innermost (smallest) first.
+ * Zero-length ranges and exact duplicates are dropped; names are empty.
+ */
 export function scopeHits(
-  _ranges: readonly SymbolRangeLike[]
+  ranges: readonly SymbolRangeLike[]
 ): SymbolHitLike[] {
-  throw new Error('scopeHits is implemented in the v41-symbols worktree');
+  const unique = new Map<string, SymbolRangeLike>();
+  for (const range of ranges) {
+    const { start, end } = range;
+    if (
+      start.line === end.line &&
+      start.character === end.character
+    ) {
+      continue;
+    }
+    const key = `${start.line}:${start.character}-${end.line}:${end.character}`;
+    if (!unique.has(key)) unique.set(key, range);
+  }
+
+  // Innermost = latest start; on equal starts, the earlier end is smaller.
+  const sorted = [...unique.values()].sort(
+    (a, b) =>
+      b.start.line - a.start.line ||
+      b.start.character - a.start.character ||
+      a.end.line - b.end.line ||
+      a.end.character - b.end.character
+  );
+
+  return sorted.map((range) => ({
+    name: '',
+    line: range.start.line,
+    start: range.start.character,
+    endLine: range.end.line,
+    end: range.end.character,
+  }));
 }

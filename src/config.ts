@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { LabelPlacement } from './shared';
 
 /** Default label charset from package.json (`lazyvimFlash.labelCharset`). */
 export const DEFAULT_LABEL_CHARSET = 'asdfghjklqwertyuiopzxcvbnm';
@@ -8,6 +9,10 @@ export interface FlashConfig {
   labelCharset: string;
   smartCase: boolean;
   showStatusBar: boolean;
+  autoScroll: boolean;
+  multiWindow: boolean;
+  labelReuse: boolean;
+  labelPlacement: LabelPlacement;
 }
 
 /**
@@ -29,6 +34,11 @@ export function normalizeLabelCharset(raw: string | undefined | null): string {
   return result.length > 0 ? result : DEFAULT_LABEL_CHARSET;
 }
 
+/** Normalize the configured badge placement. */
+export function normalizeLabelPlacement(raw: string | undefined | null): LabelPlacement {
+  return raw === 'after' ? 'after' : 'before';
+}
+
 /** Read the current `lazyvimFlash.*` settings. Values are re-read per use. */
 export function readConfig(): FlashConfig {
   const configuration = vscode.workspace.getConfiguration('lazyvimFlash');
@@ -38,5 +48,11 @@ export function readConfig(): FlashConfig {
     ),
     smartCase: configuration.get<boolean>('smartCase', true),
     showStatusBar: configuration.get<boolean>('showStatusBar', true),
+    autoScroll: configuration.get<boolean>('autoScroll', true),
+    multiWindow: configuration.get<boolean>('multiWindow', true),
+    labelReuse: configuration.get<boolean>('labelReuse', true),
+    labelPlacement: normalizeLabelPlacement(
+      configuration.get<string>('labelPlacement', 'before')
+    ),
   };
 }
