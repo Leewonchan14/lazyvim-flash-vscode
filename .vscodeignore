@@ -17,3 +17,5 @@ ROUND*.md
 .vscode-test
 node_modules
 dist-test
+
+LIBRARY-AUDIT.md
