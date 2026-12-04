@@ -1,0 +1,10 @@
+.vscode/**
+src/**
+tests/**
+SPEC*.md
+tsconfig.json
+esbuild.mjs
+.gitignore
+**/*.map
+**/*.ts
+!dist/extension.js

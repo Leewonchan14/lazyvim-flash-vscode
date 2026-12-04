@@ -1,0 +1,203 @@
+{
+  "name": "lazyvim-flash-vscode",
+  "displayName": "LazyVim Flash",
+  "description": "LazyVim flash.nvim 스타일 flash 점프 · 퍼지 검색 · 선택 앵커 교환 — VS Code 미니멀 내비게이션",
+  "version": "0.1.0",
+  "publisher": "leewonchan14",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "flash",
+    "vim",
+    "lazyvim",
+    "navigation",
+    "fuzzy",
+    "korean"
+  ],
+  "main": "./dist/extension.js",
+  "browser": "./dist/extension.js",
+  "icon": "icons/icon128.png",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "lazyvimFlash.toggleNavMode",
+        "title": "Toggle Vim Nav Mode",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.flash",
+        "title": "Flash Jump",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.flashFuzzy",
+        "title": "Flash Jump (Fuzzy)",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.flashWord",
+        "title": "Flash Word Under Cursor",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.swapSelectionEnds",
+        "title": "Swap Selection Ends",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.halfPageDown",
+        "title": "Half Page Down",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.halfPageUp",
+        "title": "Half Page Up",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.escape",
+        "title": "Flash: Escape",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.backspace",
+        "title": "Flash: Backspace",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.acceptNearest",
+        "title": "Flash: Accept Nearest",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.navEnter",
+        "title": "Nav: Enter",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.navBackspace",
+        "title": "Nav: Backspace",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash._debugState",
+        "title": "Flash: Debug State"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "lazyvimFlash.toggleNavMode",
+        "key": "ctrl+alt+n",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.flash",
+        "key": "ctrl+alt+s",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.flashFuzzy",
+        "key": "ctrl+alt+f",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.swapSelectionEnds",
+        "key": "ctrl+alt+o",
+        "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "lazyvimFlash.escape",
+        "key": "escape",
+        "when": "lazyvimFlash.escapeable"
+      },
+      {
+        "command": "lazyvimFlash.backspace",
+        "key": "backspace",
+        "when": "lazyvimFlash.flashActive"
+      },
+      {
+        "command": "lazyvimFlash.acceptNearest",
+        "key": "enter",
+        "when": "lazyvimFlash.flashActive"
+      },
+      {
+        "command": "lazyvimFlash.navEnter",
+        "key": "enter",
+        "when": "lazyvimFlash.navMode && !lazyvimFlash.flashActive && editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.navBackspace",
+        "key": "backspace",
+        "when": "lazyvimFlash.navMode && !lazyvimFlash.flashActive && editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.halfPageDown",
+        "key": "ctrl+d",
+        "when": "lazyvimFlash.navMode && !lazyvimFlash.flashActive && editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.halfPageUp",
+        "key": "ctrl+u",
+        "when": "lazyvimFlash.navMode && !lazyvimFlash.flashActive && editorTextFocus"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "lazyvimFlash._debugState",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "LazyVim Flash",
+      "properties": {
+        "lazyvimFlash.labelCharset": {
+          "type": "string",
+          "default": "asdfghjklqwertyuiopzxcvbnm",
+          "description": "힌트 라벨로 사용할 문자 순서. 가까운 매치일수록 앞 문자를 받습니다."
+        },
+        "lazyvimFlash.smartCase": {
+          "type": "boolean",
+          "default": true,
+          "description": "검색어에 대문자(라틴)가 있으면 대소문자를 구분하고, 아니면 무시합니다."
+        },
+        "lazyvimFlash.autoExitNavOnUnmappedKey": {
+          "type": "boolean",
+          "default": true,
+          "description": "내비게이션 모드에서 매핑되지 않은 키를 누르면 모드를 종료하고 해당 키를 그대로 입력합니다."
+        },
+        "lazyvimFlash.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "상태 표시줄에 FLASH 상태 아이템을 표시합니다."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:unit": "node --test tests/unit/",
+    "test:integration": "node tests/integration/run.mjs",
+    "test:ui": "node tests/ui/run.mjs",
+    "test": "npm run test:unit && npm run test:integration"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^2.5.2",
+    "esbuild": "^0.25.0",
+    "playwright": "^1.65.2",
+    "typescript": "^5.9.0"
+  }
+}
