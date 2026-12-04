@@ -8,3 +8,12 @@ esbuild.mjs
 **/*.map
 **/*.ts
 !dist/extension.js
+node_modules/**
+.vscode-test/**
+dist-test/**
+ROUND*.md
+**/*.vsix
+.git/**
+.vscode-test
+node_modules
+dist-test

@@ -91,4 +91,8 @@ export interface DebugState {
   statusText: string;
   /** `TextEditorCursorStyle` value currently applied. */
   cursorStyle: number;
+  /** Authoritative nav-layer cursor (null when the layer/tracking is off). */
+  trackedCursor?: { line: number; character: number } | null;
+  /** Authoritative nav-layer anchor (null for an empty tracked selection). */
+  trackedAnchor?: { line: number; character: number } | null;
 }

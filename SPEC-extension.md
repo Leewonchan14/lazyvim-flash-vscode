@@ -301,7 +301,10 @@ from the live session for `vscode.window.activeTextEditor`:
 - `decorations` = applied range counts,
 - `statusText` = exact current status bar text (without codicon rendering),
 - `cursorStyle` = numeric `TextEditorCursorStyle` currently applied
-  (`editor.options.cursorStyle`).
+  (`editor.options.cursorStyle`),
+- `trackedCursor` / `trackedAnchor` = the authoritative nav-layer positions
+  (line/character) or `null`; used by the integration suite to wait for the
+  host to reflect a selection write (the host can apply late under load).
 
 When no editor is active, return phase `off`, empty hits, zero counts.
 

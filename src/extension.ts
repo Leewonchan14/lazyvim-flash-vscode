@@ -345,6 +345,8 @@ class Controller implements vscode.Disposable {
         decorations: { ...ZERO_DECORATION_COUNTS },
         statusText: formatStatus('off', null),
         cursorStyle: 0,
+        trackedCursor: null,
+        trackedAnchor: null,
       };
     }
 
@@ -367,6 +369,12 @@ class Controller implements vscode.Disposable {
       decorations: { ...this.decorationCounts },
       statusText: formatStatus(this.phase, session),
       cursorStyle: editor.options.cursorStyle ?? 0,
+      trackedCursor: this.navCursor
+        ? { line: this.navCursor.line, character: this.navCursor.character }
+        : null,
+      trackedAnchor: this.navAnchor
+        ? { line: this.navAnchor.line, character: this.navAnchor.character }
+        : null,
     };
   }
 

@@ -20,5 +20,5 @@
 ### 테스트
 
 - 단위 테스트 21개 (`node:test`) — exact/fuzzy/labels.
-- 실제 VS Code 확장 호스트 통합 E2E (@vscode/test-electron, xvfb).
+- 실제 VS Code 확장 호스트 통합 E2E 32개 (@vscode/test-electron, xvfb).
 - 실제 데스크톱 UI 스크린샷 검증 (`npm run test:ui`, Playwright CDP + xdotool 폴백).

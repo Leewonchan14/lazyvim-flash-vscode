@@ -25,10 +25,41 @@ export async function tick(ms = 30): Promise<void> {
  */
 export async function settleSelection(
   editor: vscode.TextEditor,
-  timeoutMs = 800
+  timeoutMs = 2500
 ): Promise<void> {
-  const signature = (): string =>
-    JSON.stringify([
+  const matchesTracked = async (): Promise<boolean | null> => {
+    let tracked: DebugState;
+    try {
+      tracked = await debugState();
+    } catch {
+      return null;
+    }
+    if (
+      !tracked.trackedCursor ||
+      tracked.phase === 'flash' ||
+      tracked.phase === 'off'
+    ) {
+      return null;
+    }
+    const active = editor.selection.active;
+    const anchor = editor.selection.anchor;
+    const cursorOk =
+      active.line === tracked.trackedCursor.line &&
+      active.character === tracked.trackedCursor.character;
+    const anchorOk =
+      !tracked.trackedAnchor ||
+      (anchor.line === tracked.trackedAnchor.line &&
+        anchor.character === tracked.trackedAnchor.character);
+    return cursorOk && anchorOk;
+  };
+
+  const deadline = Date.now() + timeoutMs;
+  let previous = '';
+  for (;;) {
+    await delay(20);
+    const state = await matchesTracked();
+    if (state === true) return;
+    const current = JSON.stringify([
       editor.selections.length,
       ...editor.selections.map((selection) => [
         selection.anchor.line,
@@ -37,13 +68,7 @@ export async function settleSelection(
         selection.active.character,
       ]),
     ]);
-
-  const deadline = Date.now() + timeoutMs;
-  let previous = signature();
-  for (;;) {
-    await delay(15);
-    const current = signature();
-    if (current === previous) return;
+    if (state === null && current === previous) return;
     previous = current;
     if (Date.now() >= deadline) return;
   }

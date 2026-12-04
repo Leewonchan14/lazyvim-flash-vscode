@@ -190,7 +190,8 @@
     "test:unit": "node --test tests/unit/",
     "test:integration": "node tests/integration/run.mjs",
     "test:ui": "node tests/ui/run.mjs",
-    "test": "npm run test:unit && npm run test:integration"
+    "test": "npm run test:unit && npm run test:integration",
+    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.1.0.vsix"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -198,6 +199,7 @@
     "@vscode/test-electron": "^2.5.2",
     "esbuild": "^0.25.0",
     "playwright": "^1.65.2",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "@vscode/vsce": "^3.6.2"
   }
 }
