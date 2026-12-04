@@ -139,7 +139,8 @@ export function wordUnderCursor(
   if (character < 0) return null;
 
   if (!/[\p{L}\p{N}_]/u.test(line[character])) {
-    const atLineEnd = cursor.character >= line.length;
+    const atLineEnd =
+      cursor.character >= line.length || cursor.character === line.length - 1;
     if (!atLineEnd || character === 0 || !/[\p{L}\p{N}_]/u.test(line[character - 1])) {
       return null;
     }

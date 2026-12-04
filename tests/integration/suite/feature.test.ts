@@ -175,7 +175,7 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
-  it('nav Backspace clamps at column 0 without editing', async () => {
+  it('nav Backspace moves left and collapses selections without editing', async () => {
     const editor = await freshFixture();
     const originalText = editor.document.getText();
 
@@ -188,6 +188,36 @@ describe('feature', () => {
     await settleSelection(editor);
 
     assertPosition(editor.selection.active, 2, 0);
+    assert.equal(editor.document.getText(), originalText);
+    assert.equal(editor.document.isDirty, false);
+
+    // A non-zero column moves left by one.
+    await press(editor, 'l');
+    await press(editor, 'l');
+    await press(editor, 'l');
+    assertPosition(editor.selection.active, 2, 3);
+
+    await exec('lazyvimFlash.navBackspace');
+    await tick();
+    await settleSelection(editor);
+
+    assertPosition(editor.selection.active, 2, 2);
+
+    // A non-empty nav selection collapses to the cursor.
+    await tick(150); // let the nav quiet window elapse before an external move
+    editor.selection = new vscode.Selection(
+      new vscode.Position(2, 0),
+      new vscode.Position(2, 3)
+    );
+    await settleSelection(editor);
+
+    await exec('lazyvimFlash.navBackspace');
+    await tick();
+    await settleSelection(editor);
+
+    assertPosition(editor.selection.anchor, 2, 2);
+    assertPosition(editor.selection.active, 2, 2);
+    assert.equal(editor.selection.isEmpty, true);
     assert.equal(editor.document.getText(), originalText);
     assert.equal(editor.document.isDirty, false);
 

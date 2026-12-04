@@ -93,6 +93,9 @@ export interface DebugState {
   cursorStyle: number;
   /** Authoritative nav-layer cursor (null when the layer/tracking is off). */
   trackedCursor?: { line: number; character: number } | null;
-  /** Authoritative nav-layer anchor (null for an empty tracked selection). */
+  /**
+   * Authoritative nav-layer anchor. Null for an empty tracked selection in
+   * nav mode; visual phases keep the anchor (which may equal the cursor).
+   */
   trackedAnchor?: { line: number; character: number } | null;
 }

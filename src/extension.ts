@@ -668,7 +668,7 @@ class Controller implements vscode.Disposable {
   }
 
   private readAnchor(editor: vscode.TextEditor): vscode.Position {
-    return this.navAnchor ?? editor.selection.anchor;
+    return this.navAnchor ?? this.navCursor ?? editor.selection.anchor;
   }
 
   /** Write a nav-layer selection and remember it synchronously. */
@@ -940,6 +940,14 @@ class Controller implements vscode.Disposable {
     }
     if (!this.flash || this.applying) return;
     if (!editor || event.textEditor !== editor) return;
+    if (this.phase === 'flash' && event.selections.length > 0) {
+      // Track external moves during flash immediately, past the nav quiet
+      // gate, so hits re-order around the new cursor. Our own jump writes
+      // happen after the phase leaves `flash` and never reach this branch.
+      const selection = event.selections[0];
+      this.navCursor = selection.active;
+      if (!selection.isEmpty) this.navAnchor = selection.anchor;
+    }
     this.recompute(editor);
   }
 }

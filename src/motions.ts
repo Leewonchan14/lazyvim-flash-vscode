@@ -165,19 +165,6 @@ export function linewiseSelection(
   );
 }
 
-/** One character to the left; wraps to the end of the previous line. */
-export function moveLeft(
-  document: vscode.TextDocument,
-  position: vscode.Position
-): vscode.Position {
-  if (position.character > 0) {
-    return new vscode.Position(position.line, position.character - 1);
-  }
-  if (position.line === 0) return new vscode.Position(0, 0);
-  const previousLine = position.line - 1;
-  return new vscode.Position(previousLine, lineLength(document, previousLine));
-}
-
 /** Line delta for `Ctrl+d`/`Ctrl+u`: `max(2, floor(visibleLineCount / 2))`. */
 export function halfPageLineDelta(editor: vscode.TextEditor): number {
   let visibleLines = 0;
