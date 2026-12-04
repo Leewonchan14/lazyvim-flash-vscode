@@ -6,3 +6,5 @@ dist-test/
 tests/**/artifacts/
 .DS_Store
 *.log
+
+.vscode-test

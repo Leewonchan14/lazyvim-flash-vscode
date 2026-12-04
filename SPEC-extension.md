@@ -139,6 +139,12 @@ not need this check.
 
 ### Motions
 
+- Nav input must stay ordered under rapid key bursts (key repeat): the
+  extension keeps an authoritative `navCursor`/`navAnchor` that is updated
+  synchronously on every selection write, and computes subsequent motions from
+  those tracked positions until the editor's selection change acknowledges the
+  write. External selection changes (mouse, arrow keys) are adopted when the
+  observed selection differs and no write is recent (≈120 ms).
 - `h/j/k/l`, `0`, `$`, `gg`, `G` may use built-in editor commands
   (`cursorLeft`, `cursorRight`, `cursorUp`, `cursorDown`, `cursorLineStart`,
   `cursorLineEnd`, `cursorTop`, `cursorBottom`) and their `…Select` variants
