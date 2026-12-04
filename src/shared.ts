@@ -57,6 +57,11 @@ export interface LabelOptions {
   exclude?: ReadonlySet<string>;
   /** Maximum number of labeled hits. Defaults to charset.length. */
   maxLabels?: number;
+  /**
+   * Labels assigned by the previous recompute of the same flash session, keyed
+   * by `${surface}:${line}:${start}`. Surviving positions keep their label.
+   */
+  previousLabels?: ReadonlyMap<string, string>;
 }
 
 /** Phases exposed by the debug state command. */
