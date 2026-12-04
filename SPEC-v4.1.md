@@ -74,7 +74,7 @@ Keep `phase`, `searchMode` (`'exact'` for text, else mode name), `query`, `hits`
 
 ### Selection mode (Alt+S)
 - Start like text flash; anchor = selection.isEmpty ? selection.active : selection.anchor.
-- On label/Enter jump: selection anchor→target. Multi-cursor Shift+label uses the same anchor.
+- On label/Enter jump: selection anchor→target. Shift+label adds an **empty cursor** at the target (overlapping anchor→target ranges would collapse in VS Code).
 - Escape restores nothing (leaves current selection), as today.
 
 ### Origin history (Alt+Backspace)
@@ -85,9 +85,10 @@ Keep `phase`, `searchMode` (`'exact'` for text, else mode name), `query`, `hits`
 
 ### Symbol flash (Alt+T)
 - `vscode.executeDocumentSymbolProvider(document.uri)`; flatten `DocumentSymbol` recursively (children included). Each symbol becomes a hit on its `selectionRange` (name); jump target = selectionRange.start (selectionRange range used for match badge).
-- All symbols in the document are candidates (not only visible). Assign labels by distance to cursor; max 26; labels render when visible. Filtering by query uses case-insensitive substring on `symbol.name`.
+- All symbols in the document are candidates (not only visible). Assign labels by distance to cursor; max 26; labels render when visible. **Symbol labels are uppercase** so lowercase typing filters by case-insensitive substring on `symbol.name`; an uppercase label jumps. (Implementation decision: avoids every symbol name's first letter being swallowed by a lowercase label.)
+- Shift+letter is the uppercase label itself and jumps; symbol mode has no multi-cursor (text mode keeps Shift+label multi-cursor).
 - No symbols/provider: status message `flash: 심볼을 찾을 수 없습니다` (2s), stay off, no decorations.
-- Label jump: focus symbol, cursor to name start, clear flash. Multi-cursor Shift+label adds cursor at name start. Enter nearest.
+- Label jump: focus symbol, cursor to name start, clear flash. Enter nearest.
 - `searchMode: 'symbol'`, status `$(symbol-class) sym: <query> · <n>` (or `…` empty) — exact string is implementation-flexible, but debug tests assert `.includes`.
 
 ### Scope flash (Alt+Shift+T)
