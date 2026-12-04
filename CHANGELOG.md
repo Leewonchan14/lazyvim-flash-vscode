@@ -1,24 +1,26 @@
 # Changelog
 
-## 0.1.0 — 2026-12-04
+## 0.2.0 — 2026-12-04
 
-첫 릴리스. LazyVim flash.nvim의 핵심 감각만 옮긴 VS Code 미니멀 내비게이션 확장.
+flash-only로 대폭 단순화한 릴리스입니다. v0.1.0의 nav/퍼지/문자 flash를 제거했습니다.
 
-### 기능
+### 변경 (breaking)
 
-- **flash 점프** (`s`) — 보이는 영역의 텍스트에 힌트 라벨, 스마트 케이스, 한글 IME 입력, flash.nvim의 continuation 라벨 규칙, `Enter`(최근접)/`Backspace`/`Esc`.
-- **퍼지 flash** (`S`) — 줄 단위 부분 수열 검색, 창 길이·커서 거리 기준 랭킹. 퍼지 질의를 글자 단위로 입력할 수 있도록 라벨/질의 동적 구분.
-- **`o` 앵커 교환** — 비주얼/줄 선택에서 커서를 반대 끝으로. `Ctrl+Alt+O`는 네이티브 선택에서도 동작.
-- **문자 flash** — `f/F/t/T` + 문자, `;`/`,` 반복, `*` 커서 아래 단어.
-- **멀티커서 flash** — flash 중 `Shift`+라벨로 커서 추가, flash 유지.
-- **선택 flash** — 비주얼 선택에서 flash 점프 시 앵커 유지·선택 확장.
-- **`v`/`V` 선택 모드**, `h j k l w b e 0 ^ $ gg G`, `Ctrl+d/u`.
-- **상태 표시줄** — `FLASH`/`NAV`/`VIS`/`s: query · n`, 클릭으로 모드 토글.
-- **버스트 입력 정렬** — 키 반복 속도에서도 모션이 유실되지 않도록 확장이 자체 nav 커서/앵커를 추적.
-- **안전** — 내비게이션/flash 중 문서를 편집하지 않음. 매핑 없는 키는 모드를 끄고 입력.
+- **진입 단축키 `Alt+S`** — `Ctrl+Alt+S`, nav 모드의 `s` 진입을 제거했습니다.
+- **퍼지 모드 제거** — exact 검색만 남았습니다. 라벨 키는 항상 점프하며, fuzzy disambiguation으로 질의가 늘어나지 않습니다.
+- **내비게이션/문자 flash 제거** — `v`/`V`, 모션, half-page, 커서 스타일 전환, `f/F/t/T`, `;`/`,`, `*`, 멀티커서 추가를 제거했습니다.
+- **Backspace** — 빈 검색어에서도 flash를 종료하지 않습니다. `Esc`만 취소합니다.
+- **라벨 순서** — flash.nvim `label.distance` 공식(선형 거리)으로 정렬하고, 설정 문자 뒤에 대문자 라벨을 이어 붙입니다.
+- **continuation 규칙** — 대소문자 무시 검색에서 매치 뒤 글자의 대소문자 모두 라벨에서 제외합니다.
+- **diff 편집기 지원** — 진입 시 포커스된 쪽 편집기를 캡처해 라벨/점프/상태를 그 편집기에만 적용합니다.
+- **`Alt+O` 앵커 교환** — 독립 커맨드/단축키로 유지합니다.
 
 ### 테스트
 
-- 단위 테스트 21개 (`node:test`) — exact/fuzzy/labels.
-- 실제 VS Code 확장 호스트 통합 E2E 32개 (@vscode/test-electron, xvfb).
-- 실제 데스크톱 UI 스크린샷 검증 (`npm run test:ui`, Playwright CDP + xdotool 폴백).
+- 단위 테스트: exact 검색 + continuation + flash.nvim 라벨 거리/대문자 라벨 (`node:test`).
+- 통합 E2E 21개 (feature 18 + smoke 3): 진입/상태/라벨 점프/continuation/Enter/Backspace/smart case/한글/diff/선택 확장/`o`/무편집.
+- 실제 데스크톱 UI: `01-launch.png`, `02-flash-labels.png`, `03-after-jump.png`.
+
+## 0.1.0 — 2026-12-04
+
+첫 릴리스. LazyVim flash.nvim의 핵심 감각만 옮긴 VS Code 미니멀 내비게이션 확장.

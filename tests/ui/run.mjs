@@ -25,10 +25,8 @@ const fixturePath = path.join(repoRoot, 'tests', 'fixtures', 'sample.ts');
 const smokeOnly = process.env.UI_SMOKE === '1';
 const screenshotNames = [
   '01-launch.png',
-  '02-nav.png',
-  '03-flash-labels.png',
-  '04-after-jump.png',
-  '05-korean.png',
+  '02-flash-labels.png',
+  '03-after-jump.png',
 ];
 
 if (!process.env.DISPLAY) {
@@ -196,19 +194,21 @@ async function runCdpScenario(page) {
     return shots;
   }
 
-  await page.keyboard.press('Control+Alt+N');
-  await sleep(800);
-  await capture(page, '02-nav.png', shots);
   let status = await statusBarText(page);
-  if (!status.includes('NAV')) {
-    throw new Error(`status bar does not contain NAV after the toggle: ${JSON.stringify(status)}`);
+  if (!status.includes('FLASH')) {
+    throw new Error(`status bar does not contain FLASH while idle: ${JSON.stringify(status)}`);
   }
 
-  await page.keyboard.press('s');
-  await sleep(300);
+  await page.keyboard.press('Alt+s');
+  await sleep(700);
+  status = await statusBarText(page);
+  if (!status.includes('s: … · 0')) {
+    throw new Error(`status bar is not the empty flash state: ${JSON.stringify(status)}`);
+  }
+
   await page.keyboard.type('fla', { delay: 150 });
-  await sleep(600);
-  await capture(page, '03-flash-labels.png', shots);
+  await sleep(700);
+  await capture(page, '02-flash-labels.png', shots);
   status = await statusBarText(page);
   if (!status.includes('fla')) {
     throw new Error(`status bar does not contain fla while flashing: ${JSON.stringify(status)}`);
@@ -216,38 +216,14 @@ async function runCdpScenario(page) {
   const decorationCount = await page.locator('span[class*="ced-"]').count();
   console.log(`[ui] DOM elements matching span[class*="ced-"]: ${decorationCount} (informational)`);
 
+  // Query `fla` excludes continuation `s`, so labels start a, d, f, ...; `a`
+  // is the first label.
   await page.keyboard.press('a');
-  await sleep(600);
-  await capture(page, '04-after-jump.png', shots);
-
-  // Korean IME commit through CDP; best effort.
-  await page.keyboard.press('s');
-  await sleep(300);
-  let koreanWorked = false;
-  try {
-    const session = await page.context().newCDPSession(page);
-    await session.send('Input.imeSetComposition', {
-      text: '한',
-      selectionStart: 1,
-      selectionEnd: 1,
-    });
-    await session.send('Input.imeSetComposition', {
-      text: '한글',
-      selectionStart: 2,
-      selectionEnd: 2,
-    });
-    await session.send('Input.insertText', { text: '한글' });
-    await sleep(700);
-    koreanWorked = (await statusBarText(page)).includes('한글');
-    await session.detach().catch(() => undefined);
-  } catch (error) {
-    console.log(`[ui] Korean IME injection unavailable: ${error.message}`);
-  }
-  if (koreanWorked) {
-    await capture(page, '05-korean.png', shots);
-  } else {
-    await page.keyboard.press('Escape');
-    await sleep(300);
+  await sleep(700);
+  await capture(page, '03-after-jump.png', shots);
+  status = await statusBarText(page);
+  if (!status.includes('FLASH')) {
+    throw new Error(`status bar does not return to FLASH after the jump: ${JSON.stringify(status)}`);
   }
 
   return shots;
@@ -279,21 +255,16 @@ async function runFallbackScenario() {
   }
 
   const env = { ...process.env, DISPLAY: display };
-  await runCommand('xdotool', ['key', 'ctrl+alt+n'], { env });
-  await sleep(900);
-  await capture(null, '02-nav.png', shots);
-
-  await runCommand('xdotool', ['key', 's'], { env });
-  await sleep(350);
+  await runCommand('xdotool', ['key', 'alt+s'], { env });
+  await sleep(800);
   await runCommand('xdotool', ['type', '--delay', '150', 'fla'], { env });
-  await sleep(700);
-  await capture(null, '03-flash-labels.png', shots);
+  await sleep(800);
+  await capture(null, '02-flash-labels.png', shots);
 
   await runCommand('xdotool', ['key', 'a'], { env });
-  await sleep(600);
-  await capture(null, '04-after-jump.png', shots);
+  await sleep(700);
+  await capture(null, '03-after-jump.png', shots);
 
-  // No IME injection in the X11 path; 05-korean is intentionally skipped.
   return shots;
 }
 
@@ -347,7 +318,7 @@ try {
   }
 
   validateShots(shots);
-  const required = smokeOnly ? 1 : 4;
+  const required = smokeOnly ? 1 : 3;
   if (shots.length < required) {
     throw new Error(`expected at least ${required} screenshots, got ${shots.length}`);
   }

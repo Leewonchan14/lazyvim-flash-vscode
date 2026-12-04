@@ -7,7 +7,6 @@ export interface FlashConfig {
   /** Deduplicated label characters, whitespace removed. Never empty. */
   labelCharset: string;
   smartCase: boolean;
-  autoExitNavOnUnmappedKey: boolean;
   showStatusBar: boolean;
 }
 
@@ -38,7 +37,6 @@ export function readConfig(): FlashConfig {
       configuration.get<string>('labelCharset', DEFAULT_LABEL_CHARSET)
     ),
     smartCase: configuration.get<boolean>('smartCase', true),
-    autoExitNavOnUnmappedKey: configuration.get<boolean>('autoExitNavOnUnmappedKey', true),
     showStatusBar: configuration.get<boolean>('showStatusBar', true),
   };
 }

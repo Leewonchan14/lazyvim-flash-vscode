@@ -20,46 +20,15 @@ export async function tick(ms = 30): Promise<void> {
 }
 
 /**
- * Poll until `editor.selections` stops changing across two consecutive polls.
+ * Poll until `editor.selections` stops changing across consecutive polls.
  * The extension host's cached selection view can lag behind direct writes.
  */
 export async function settleSelection(
   editor: vscode.TextEditor,
-  timeoutMs = 2500
+  timeoutMs = 2000
 ): Promise<void> {
-  const matchesTracked = async (): Promise<boolean | null> => {
-    let tracked: DebugState;
-    try {
-      tracked = await debugState();
-    } catch {
-      return null;
-    }
-    if (
-      !tracked.trackedCursor ||
-      tracked.phase === 'flash' ||
-      tracked.phase === 'off'
-    ) {
-      return null;
-    }
-    const active = editor.selection.active;
-    const anchor = editor.selection.anchor;
-    const cursorOk =
-      active.line === tracked.trackedCursor.line &&
-      active.character === tracked.trackedCursor.character;
-    const anchorOk =
-      !tracked.trackedAnchor ||
-      (anchor.line === tracked.trackedAnchor.line &&
-        anchor.character === tracked.trackedAnchor.character);
-    return cursorOk && anchorOk;
-  };
-
-  const deadline = Date.now() + timeoutMs;
-  let previous = '';
-  for (;;) {
-    await delay(20);
-    const state = await matchesTracked();
-    if (state === true) return;
-    const current = JSON.stringify([
+  const snapshot = (): string =>
+    JSON.stringify([
       editor.selections.length,
       ...editor.selections.map((selection) => [
         selection.anchor.line,
@@ -68,14 +37,48 @@ export async function settleSelection(
         selection.active.character,
       ]),
     ]);
-    if (state === null && current === previous) return;
+
+  const deadline = Date.now() + timeoutMs;
+  let previous = snapshot();
+  let stable = 0;
+  while (Date.now() < deadline) {
+    await delay(20);
+    const current = snapshot();
+    if (current === previous) {
+      stable += 1;
+      if (stable >= 3) return;
+      continue;
+    }
+    stable = 0;
     previous = current;
-    if (Date.now() >= deadline) return;
   }
 }
 
 export async function exec<T>(command: string, ...args: unknown[]): Promise<T> {
   return (await vscode.commands.executeCommand<T>(command, ...args)) as T;
+}
+
+/** Poll until the editor reports the expected primary selection. */
+export async function waitForSelection(
+  editor: vscode.TextEditor,
+  anchor: { line: number; character: number },
+  active: { line: number; character: number },
+  timeoutMs = 3000
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const selection = editor.selection;
+    if (
+      selection.anchor.line === anchor.line &&
+      selection.anchor.character === anchor.character &&
+      selection.active.line === active.line &&
+      selection.active.character === active.character
+    ) {
+      return true;
+    }
+    await delay(20);
+  }
+  return false;
 }
 
 export async function ensureActivated(): Promise<vscode.Extension<unknown>> {
@@ -101,7 +104,21 @@ export async function openFixture(): Promise<vscode.TextEditor> {
   return editor;
 }
 
-/** `type` command route (the extension overrides `type` while nav is on). */
+/** Open an untitled scratch document with fixed content. */
+export async function openScratch(content: string): Promise<vscode.TextEditor> {
+  const document = await vscode.workspace.openTextDocument({
+    content,
+    language: 'plaintext',
+  });
+  const editor = await vscode.window.showTextDocument(document, {
+    preview: false,
+    preserveFocus: false,
+  });
+  await tick();
+  return editor;
+}
+
+/** The extension overrides `type`; while flash is off it must pass through. */
 export async function typeText(editor: vscode.TextEditor, text: string): Promise<void> {
   await exec('type', { text });
   await tick();
@@ -138,46 +155,25 @@ export async function debugState(): Promise<DebugState> {
   return exec<DebugState>('lazyvimFlash._debugState');
 }
 
-export async function toggleNav(): Promise<void> {
-  await exec('lazyvimFlash.toggleNavMode');
+/** Close the active editor without saving; never a file write. */
+export async function closeActiveEditor(): Promise<void> {
+  await exec('workbench.action.revertAndCloseActiveEditor');
   await tick();
-  const editor = vscode.window.activeTextEditor;
-  if (editor) await settleSelection(editor);
 }
 
-/** Leave every nav-layer phase and any flash session, then report the state. */
+/** Leave flash (if active), then report the state. */
 export async function ensureOff(editor: vscode.TextEditor): Promise<DebugState> {
   let state = await debugState();
   for (let i = 0; i < 3 && state.phase !== 'off'; i += 1) {
-    if (state.phase === 'flash' || state.phase === 'visual' || state.phase === 'visualLine') {
-      await escape();
-    } else {
-      await toggleNav();
-    }
+    await escape();
     state = await debugState();
   }
-  assert.equal(state.phase, 'off', 'failed to turn the navigation layer off');
+  assert.equal(state.phase, 'off', 'failed to leave flash');
   assert.equal(editor.document.isDirty, false, 'ensureOff left the document dirty');
   return state;
 }
 
-/** Turn the nav layer on (from any phase), ending up in `phase === 'nav'`. */
-export async function enterNav(_editor: vscode.TextEditor): Promise<DebugState> {
-  let state = await debugState();
-  for (let i = 0; i < 3 && state.phase !== 'nav'; i += 1) {
-    if (state.phase === 'off') {
-      await toggleNav();
-    } else {
-      await escape();
-    }
-    state = await debugState();
-  }
-  assert.equal(state.phase, 'nav', 'failed to enter nav mode');
-  assert.equal(state.navMode, true, 'navMode context is not set in nav phase');
-  return state;
-}
-
-/** Fresh fixture editor with the navigation layer off. */
+/** Fresh fixture editor with flash off. */
 export async function freshFixture(): Promise<vscode.TextEditor> {
   const editor = await openFixture();
   if (editor.document.isDirty) {

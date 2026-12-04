@@ -11,7 +11,7 @@ import type { ExactOptions, SearchHit, TextLine } from '../shared';
 const LATIN = /\p{Script=Latin}/u;
 
 /**
- * Smart-case rule shared by every search mode.
+ * Smart-case rule.
  * Case-sensitive iff `smartCase` is on and the query contains an uppercase
  * Latin letter. Non-Latin characters never trigger case sensitivity.
  */
@@ -82,6 +82,10 @@ export function findExactMatches(
 /**
  * Characters that immediately follow an exact match. Used to keep hint labels
  * from extending the current flash query (flash.nvim rule).
+ *
+ * For a case-insensitive query both cases of the continuation character are
+ * excluded (`ignorecase` behavior); for a case-sensitive query only the exact
+ * character is excluded.
  */
 export function continuationChars(
   lines: readonly TextLine[],
@@ -100,7 +104,12 @@ export function continuationChars(
     if (text === undefined) continue;
     const continuation = text[hit.end];
     if (continuation === undefined) continue;
-    continuations.add(caseSensitive ? continuation : foldLatin(continuation));
+    continuations.add(continuation);
+    if (caseSensitive) continue;
+    const lower = continuation.toLowerCase();
+    const upper = continuation.toUpperCase();
+    if (lower.length === 1) continuations.add(lower);
+    if (upper.length === 1) continuations.add(upper);
   }
   return continuations;
 }

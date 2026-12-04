@@ -28,9 +28,6 @@ test('exact: finds every occurrence on one line', () => {
 });
 
 test('exact: matches are non-overlapping and left to right', () => {
-  // SPEC-core.md's example says "aaa" yields starts 0 and 2; a 2-character
-  // match at 2 would end at 4, past the 3-character line, so the only
-  // consistent non-overlapping example is "aaaa".
   const hits = findExactMatches(textLines('aaaa'), 'aa');
   assert.deepEqual(starts(hits), [0, 2]);
   assert.deepEqual(
@@ -105,25 +102,27 @@ test('exact: non-Latin queries never become smart-case sensitive', () => {
 test('continuation: character right after the match, empty at end of line', () => {
   const lines = textLines('flash');
   const hits = findExactMatches(lines, 'fla');
-  assert.deepEqual([...continuationChars(lines, hits)], ['s']);
+  assert.deepEqual([...continuationChars(lines, hits)].sort(), ['S', 's']);
 
   const endLines = textLines('fla');
   const endHits = findExactMatches(endLines, 'fla');
   assert.deepEqual([...continuationChars(endLines, endHits)], []);
 });
 
-test('continuation: folds Latin letters for insensitive queries', () => {
-  const lines = textLines('flAsh');
+test('continuation: insensitive queries exclude both cases', () => {
+  const lines = textLines('flAs');
   const hits = findExactMatches(lines, 'fla', { caseSensitive: false });
   assert.deepEqual(starts(hits), [0]);
-  assert.ok(continuationChars(lines, hits, { caseSensitive: false }).has('s'));
+  const continuations = continuationChars(lines, hits, { caseSensitive: false });
+  assert.ok(continuations.has('s'));
+  assert.ok(continuations.has('S'));
+});
 
-  const sensitiveLines = textLines('flaSh');
-  const sensitiveHits = findExactMatches(sensitiveLines, 'fla', { caseSensitive: true });
-  assert.deepEqual(starts(sensitiveHits), [0]);
-  const continuations = continuationChars(sensitiveLines, sensitiveHits, {
-    caseSensitive: true,
-  });
+test('continuation: smart-case uppercase query excludes only the exact case', () => {
+  const lines = textLines('flAS');
+  const hits = findExactMatches(lines, 'flA', { caseSensitive: true });
+  assert.deepEqual(starts(hits), [0]);
+  const continuations = continuationChars(lines, hits, { caseSensitive: true });
   assert.ok(continuations.has('S'));
   assert.equal(continuations.has('s'), false);
 });
