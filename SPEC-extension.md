@@ -107,8 +107,9 @@ The item is hidden entirely when `lazyvimFlash.showStatusBar` is false.
   nav → `off` (selection kept).
 - `Enter` in nav (`navEnter`): move cursor to the start of the next line
   (last line ⇒ clamp), **no edit**. In visual: extend to next line start.
-- `Backspace` in nav (`navBackspace`): move cursor left (collapses selection),
-  **no edit**.
+- `Backspace` in nav (`navBackspace`): move the cursor one column left,
+  clamped at column 0 (never wraps to the previous line; collapses a
+  selection), **no edit**.
 - Arrow keys / Home / End / PageUp / PageDown: not intercepted (native moves).
 - Unmapped printable character in the nav layer:
   - `lazyvimFlash.autoExitNavOnUnmappedKey` true (default) ⇒ end the layer
@@ -165,7 +166,9 @@ not need this check.
 - `s` (nav) / `lazyvimFlash.flash` (any) → exact mode, empty query.
 - `S` (nav) / `lazyvimFlash.flashFuzzy` → fuzzy mode, empty query.
 - `*` / `lazyvimFlash.flashWord` → exact mode, query = word under the cursor
-  (`[\p{L}\p{N}_]+` run containing the cursor; ignore if none).
+  (`[\p{L}\p{N}_]+` run containing the cursor; ignore if none). At
+  end-of-line (cursor on or past the last character) the word immediately
+  before the cursor is used, so `*` still works with the cursor after a word.
 - `f`/`F`/`t`/`T` (nav) → char mode, `charTarget = null` until the next
   printable character is typed. `f`/`t` search forward (document order after
   the cursor), `F`/`T` backward, case-sensitive; `t`/`T` land one character

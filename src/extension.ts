@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { readConfig } from './config';
 import { DecorationManager, ZERO_DECORATION_COUNTS, type DecorationCounts } from './decorations';
 import { findFuzzyMatches } from './core/fuzzy';
-import { isCaseSensitiveQuery } from './core/search';
+import { findExactMatches, isCaseSensitiveQuery } from './core/search';
 import {
   charLandingPosition,
   collectVisibleLines,
@@ -16,7 +16,6 @@ import {
   firstNonBlank,
   halfPageLineDelta,
   linewiseSelection,
-  moveLeft,
   wordBackward,
   wordEnd,
   wordForward,
@@ -307,7 +306,8 @@ class Controller implements vscode.Disposable {
     const editor = vscode.window.activeTextEditor;
     if (!editor || !this.isNavPhase()) return;
     this.pendingG = false;
-    const target = moveLeft(editor.document, this.readCursor(editor));
+    const cursor = this.readCursor(editor);
+    const target = new vscode.Position(cursor.line, Math.max(0, cursor.character - 1));
     this.setActivePosition(editor, target);
   }
 
@@ -542,6 +542,19 @@ class Controller implements vscode.Disposable {
         return;
       }
       const uppercase = character !== character.toLowerCase();
+      // Exact mode: an uppercase character can be a smart-case query
+      // continuation even though it also matches a lowercase label. Extend
+      // only when `query + char` still has a hit; otherwise it is a Shift+label.
+      if (
+        session.mode === 'exact' &&
+        uppercase &&
+        isPrintableCharacter(character) &&
+        this.exactCandidateHasHits(editor, session, character)
+      ) {
+        session.query += character;
+        this.recompute(editor);
+        return;
+      }
       if (uppercase) this.addCursor(labeled);
       else this.jumpTo(labeled);
       return;
@@ -562,6 +575,18 @@ class Controller implements vscode.Disposable {
     if (query.length === 0) return false;
     const caseSensitive = isCaseSensitiveQuery(query, readConfig().smartCase);
     return findFuzzyMatches(collectVisibleLines(editor), query, { caseSensitive }).length > 0;
+  }
+
+  /** True when `query + character` still has at least one exact hit. */
+  private exactCandidateHasHits(
+    editor: vscode.TextEditor,
+    session: FlashSession,
+    character: string
+  ): boolean {
+    const query = session.query + character;
+    if (query.length === 0) return false;
+    const caseSensitive = isCaseSensitiveQuery(query, readConfig().smartCase);
+    return findExactMatches(collectVisibleLines(editor), query, { caseSensitive }).length > 0;
   }
 
   private jumpTo(hit: LabeledHit): void {
@@ -692,6 +717,10 @@ class Controller implements vscode.Disposable {
       this.recentNavWrites.splice(0, echoIndex + 1);
       return;
     }
+
+    // Stale echo of a burst: a mismatched selection inside the quiet window
+    // after our last write is not trusted as an external move.
+    if (this.lastNavWriteAt !== 0 && now - this.lastNavWriteAt <= 120) return;
 
     this.navCursor = selection.active;
     this.navAnchor = selection.isEmpty ? null : selection.anchor;

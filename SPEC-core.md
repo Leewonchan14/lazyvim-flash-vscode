@@ -59,14 +59,10 @@ No `vscode` import, no Node import in `src/core` (tests may use anything).
 ## 3. `src/core/labels.ts` — `assignLabels(hits, options)`
 
 - Deduplicate by `(line, start)`, keeping the first.
-- Sort by distance from `options.cursor`:
-  1. `|hit.line - cursor.line|` ascending,
-  2. then, for hits on the same line as the cursor, `|hit.start - cursor.character|` ascending,
-  3. then `hit.line`, then `hit.start` ascending.
-  (Hits on different lines are ordered primarily by line distance; within equal
-  line distance keep document order — the exact key is:
-  `lineDistance`, then `hit.line`, then `hit.start`. This matches
-  "nearest first" deterministically for the fixture.)
+- Sort nearest-first by the exact key, all ascending:
+  `|hit.line - cursor.line|` (line distance), then `hit.line`, then
+  `hit.start`. (No horizontal criterion: hits on the cursor's own line are
+  ordered by document order like every other line.)
 - `maxLabels` = `options.maxLabels ?? options.charset.length`.
 - Allowed labels = charset characters not present in `options.exclude`
   (compare single UTF-16 characters). If that leaves nothing, fall back to the

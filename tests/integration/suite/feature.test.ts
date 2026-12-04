@@ -175,13 +175,41 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
+  it('nav Backspace clamps at column 0 without editing', async () => {
+    const editor = await freshFixture();
+    const originalText = editor.document.getText();
+
+    await enterNav(editor);
+    setCursor(editor, 2, 0);
+    await tick();
+
+    await exec('lazyvimFlash.navBackspace');
+    await tick();
+    await settleSelection(editor);
+
+    assertPosition(editor.selection.active, 2, 0);
+    assert.equal(editor.document.getText(), originalText);
+    assert.equal(editor.document.isDirty, false);
+
+    await ensureOff(editor);
+    assertPristine(editor, originalText);
+  });
+
   it('smart case: Flash misses, flash hits six', async () => {
     const editor = await freshFixture();
     const originalText = editor.document.getText();
 
     await enterNav(editor);
     await press(editor, 's');
-    await typeText(editor, 'Flash');
+    let typedQuery = '';
+    for (const character of 'Flash') {
+      typedQuery += character;
+      await press(editor, character);
+      const typed = await debugState();
+      assert.equal(typed.query, typedQuery);
+      assert.equal(typed.hits.length, 0);
+      assert.equal(editor.selections.length, 1);
+    }
     let state = await debugState();
     assert.equal(state.query, 'Flash');
     assert.equal(state.hits.length, 0);
@@ -195,6 +223,53 @@ describe('feature', () => {
     await escape();
     await ensureOff(editor);
     assertPristine(editor, originalText);
+  });
+
+  it('uppercase query characters extend instead of adding a cursor', async () => {
+    const content = 'FlaS FlaA FlaF FlaG FlaH FlaJ FlaK Fla';
+    const document = await vscode.workspace.openTextDocument({
+      content,
+      language: 'plaintext',
+    });
+    const editor = await vscode.window.showTextDocument(document, {
+      preview: false,
+      preserveFocus: false,
+    });
+    await tick();
+
+    await enterNav(editor);
+    await press(editor, 's');
+    for (const character of 'Fla') await press(editor, character);
+
+    let state = await debugState();
+    assert.equal(state.phase, 'flash');
+    assert.equal(state.query, 'Fla');
+    assert.equal(state.hits.length, 8);
+    assert.ok(
+      state.hits.some((hit) => hit.label === 's'),
+      'label s must be assigned to one of the eight hits'
+    );
+
+    // Uppercase S matches label s, but `FlaS` is a real case-sensitive hit,
+    // so it must extend the query rather than add a cursor.
+    await press(editor, 'S');
+    state = await debugState();
+    assert.equal(state.phase, 'flash');
+    assert.equal(state.query, 'FlaS');
+    assert.equal(state.hits.length, 1);
+    assert.equal(state.hits[0].text, 'FlaS');
+    assert.equal(editor.selections.length, 1);
+
+    await escape();
+    assert.equal((await debugState()).phase, 'nav');
+    assert.equal(document.uri.scheme, 'untitled');
+    assert.equal(document.getText(), content, 'the scratch document was edited');
+
+    // Close without saving: discard the untitled buffer, never a file write.
+    const scratchUri = document.uri.toString();
+    await exec('workbench.action.revertAndCloseActiveEditor');
+    await tick();
+    assert.notEqual(vscode.window.activeTextEditor?.document.uri.toString(), scratchUri);
   });
 
   it('Korean query matches three 한글 occurrences', async () => {
@@ -241,9 +316,11 @@ describe('feature', () => {
     assert.equal(state.searchMode, 'fuzzy');
     assert.equal(state.query, 'flsh');
     assert.equal(state.hits.length, 8);
+    const firstFlash = lineText(editor, 0).indexOf('flash');
+    assert.ok(firstFlash >= 0, 'fixture line 0 must contain flash');
     assert.equal(state.hits[0].line, 0);
-    assert.equal(state.hits[0].start, 3);
-    assert.equal(state.hits[0].end, 8);
+    assert.equal(state.hits[0].start, firstFlash);
+    assert.equal(state.hits[0].end, firstFlash + 'flash'.length);
     assert.equal(state.hits[0].text, 'flash');
 
     await escape();
@@ -540,11 +617,13 @@ describe('feature', () => {
     await press(editor, 'w');
     assertPosition(editor.selection.active, 0, flashStart);
 
+    await tick(150); // let the nav quiet window elapse before an external move
     setCursor(editor, 0, 0);
     await tick();
     await press(editor, 'e');
     assertPosition(editor.selection.active, 0, flashStart + 4);
 
+    await tick(150);
     setCursor(editor, 0, flashStart);
     await tick();
     await press(editor, 'b');
@@ -573,6 +652,7 @@ describe('feature', () => {
     const firstNonBlank = text.search(/\S/);
     assert.equal(firstNonBlank, 2);
 
+    await tick(150); // let the nav quiet window elapse before an external move
     setCursor(editor, lineNumber, 0);
     await tick();
 

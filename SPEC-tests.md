@@ -127,9 +127,11 @@ at the end (undo the auto-exit test at the end of that test).
     covers line 2 fully; `o` → anchor line 2, active line 1 (still full
     lines); `Esc` → nav then Esc → off.
 17. **visual flash extends selection**: set selection anchor `(2,0)` active
-    `(2,5)` (keep phase off), open flash via command, query `flash`, press
-    label `a` → selection.anchor stays `(2,0)`, selection.active is
-    `(0,3)`, phase `visual`.
+    `(2,5)` (keep phase off), open flash via command, query `flash`, press the
+    label of `state.hits[0]` (the nearest hit, computed at runtime from the
+    live cursor `(2,5)` — do not assume `(0,3)`) → selection.anchor stays
+    `(2,0)`, selection.active is `(hits[0].line, hits[0].start)`, phase
+    `visual`.
 18. **multi-cursor flash**: flash `flash`, type uppercase of `hits[1].label`
     → `selections.length === 2`, phase still `flash`, hits unchanged;
     Esc → phase nav, selections remain 2.
