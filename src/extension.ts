@@ -29,6 +29,8 @@ class Controller implements vscode.Disposable {
 
   private decoratedEditor: vscode.TextEditor | null = null;
   private decorationCounts: DecorationCounts = { ...ZERO_DECORATION_COUNTS };
+  /** Guards delayed re-assertions of the last flash jump. */
+  private jumpSeq = 0;
 
   constructor() {
     this.subscriptions.push(
@@ -176,19 +178,46 @@ class Controller implements vscode.Disposable {
     const editor = session.editor;
     const target = new vscode.Position(hit.line, hit.start);
     const anchor = session.anchor;
+    const before = editor.selection;
 
     this.phase = 'off';
     this.flash = null;
     this.clearDecorations();
 
-    editor.selection = anchor
+    const expected = anchor
       ? new vscode.Selection(anchor, target)
       : new vscode.Selection(target, target);
+    editor.selection = expected;
     editor.revealRange(
       new vscode.Range(target, target),
       vscode.TextEditorRevealType.InCenterIfOutsideViewport
     );
     this.syncUi();
+    this.reassertJumpSelection(editor, expected, before);
+  }
+
+  /**
+   * The host can overwrite a selection written inside the `type` command with
+   * its pre-command snapshot (observed under load). Re-assert the jump for a
+   * short window, but only while the editor still shows either the expected
+   * selection or the pre-jump one; any other selection is a real user move.
+   */
+  private reassertJumpSelection(
+    editor: vscode.TextEditor,
+    expected: vscode.Selection,
+    before: vscode.Selection
+  ): void {
+    const token = (this.jumpSeq += 1);
+    const deadline = Date.now() + 900;
+    const verify = (): void => {
+      if (token !== this.jumpSeq) return;
+      if (vscode.window.activeTextEditor !== editor) return;
+      const current = editor.selection;
+      if (!current.isEqual(expected) && !current.isEqual(before)) return;
+      if (!current.isEqual(expected)) editor.selection = expected;
+      if (Date.now() < deadline) setTimeout(verify, 60);
+    };
+    setTimeout(verify, 0);
   }
 
   private cancelFlash(): void {

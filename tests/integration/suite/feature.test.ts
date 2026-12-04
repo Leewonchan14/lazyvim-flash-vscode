@@ -231,6 +231,10 @@ describe('feature', () => {
     const state = await debugState();
     assert.equal(state.phase, 'off');
     const firstFlash = lineText(editor, 0).indexOf('flash');
+    assert.ok(
+      await waitForSelection(editor, { line: 0, character: firstFlash }, { line: 0, character: firstFlash }),
+      'Enter jump did not settle'
+    );
     assertPosition(editor.selection.active, 0, firstFlash);
 
     await ensureOff(editor);
@@ -369,7 +373,7 @@ describe('feature', () => {
       new vscode.Position(2, 0),
       new vscode.Position(2, 5)
     );
-    await tick();
+    await settleSelection(editor);
 
     await exec('lazyvimFlash.flash');
     await typeText(editor, 'flash');
