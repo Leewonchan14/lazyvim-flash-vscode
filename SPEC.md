@@ -1,15 +1,31 @@
-# SPEC — LazyVim Flash for VS Code (v2)
+# SPEC — LazyVim Flash for VS Code (v3)
 
-Version 0.2.0. Flash-only: no nav layer, no fuzzy search, no character flash,
-no multi-cursor addition. `SPEC-v2.md` records the breaking-change request;
-this file and the three companion specs describe the implemented surface.
+Version 0.3.0. Flash-only: no nav layer, no fuzzy search, no character flash.
+`SPEC-v3.md` records the request; this file and the three companion specs
+describe the implemented surface.
 
 ## Entry / exit
 
-- `Alt+S` with `editorTextFocus` starts `lazyvimFlash.flash`.
-- The controller captures `vscode.window.activeTextEditor` once. Every
-  decoration, distance calculation and jump uses that captured editor. The
-  focused side of a `vscode.diff` tab works.
+- `Alt+S` starts `lazyvimFlash.flash`. The keybinding fires for
+  `editorTextFocus || editorFocus || webviewFocus`, so custom editors and
+  webviews reach the command too.
+- On entry the controller resolves an editor across **all text surfaces**
+  (`src/surfaces.ts`; see `SPEC-extension.md`):
+  1. `window.activeTextEditor`;
+  2. the last focused editor while still visible;
+  3. the active tab input: text tab by uri, diff tab (prefer modified), or a
+     multi-diff tab (`textDiffs`, e.g. PR "Changes") picking the visible
+     modified/original editor, preferring the most recently focused one;
+  4. exactly one visible text editor;
+  5. otherwise `null`.
+- When no editor resolves, a 2-second status-bar message
+  `flash: 이 화면에서는 텍스트 편집기를 찾을 수 없습니다` is shown and flash
+  does not start.
+- Webviews (PR description/comments, extension READMEs, custom webview
+  editors) cannot be read by a third-party extension; they get the message.
+- The resolved editor is captured for the whole session. Every decoration,
+  distance calculation and jump uses that editor, including the focused side
+  of a `vscode.diff` and the modified side of a multi-diff.
 - `Esc` cancels flash. The native selection is not modified by flash itself,
   so cancelling restores it by construction.
 - Switching the active editor away from the captured editor cancels flash.
@@ -27,7 +43,11 @@ this file and the three companion specs describe the implemented surface.
 
 ## Labels
 
-- Only visible hits are labelled.
+- Only visible hits are labelled, at most one label per hit; hits beyond the
+  label count are highlighted only.
+- Label characters are the configured charset only, default 26 lowercase
+  characters (`asdfghjklqwertyuiopzxcvbnm`). There is no uppercase expansion;
+  `Shift`+label is reserved for multi-cursor.
 - Continuation characters (the character right after a match) are excluded
   from labels. For a case-insensitive query both cases are excluded; for a
   case-sensitive query only the exact character.
@@ -35,23 +55,28 @@ this file and the three companion specs describe the implemented surface.
   `|hit.line * columns + hit.start − (cursor.line * columns + cursor.character)|`
   ascending, `(line, start)` tie-break, where
   `columns = max(80, longest visible line length)`.
-- Label characters are `lazyvimFlash.labelCharset` followed by each
-  character's uppercase form, deduplicated, in order. At most 52 labels.
   The nearest hit receives the first character.
 - The badge is rendered exactly once per labelled hit.
 
-## Jump
+## Jump / multi-cursor
 
 - Printable text appends to the query (including composed Korean).
 - `Backspace` removes one UTF-16 unit; on an empty query it is a no-op.
 - `Enter` jumps to `hits[0]`; no hits is a no-op.
-- A single character equal to a label (case-sensitive) jumps. Otherwise it
-  appends to the query.
+- A single lowercase character equal to a label (case-sensitive) jumps.
+  Otherwise it appends to the query.
+- **Shift+label**: a single uppercase character whose lowercase is an
+  assigned label adds a cursor at that hit and keeps flash open (query and
+  labels unchanged). With an entry anchor the new selection is
+  `new Selection(anchor, hitStart)`, otherwise an empty selection at the hit.
+  Duplicates at the same position are ignored, and the uppercase character is
+  not appended to the query.
 - Empty native selection at entry: cursor moves to the hit start.
 - Non-empty native selection at entry: selection becomes
   `new Selection(anchor, hitStart)`; the anchor is preserved.
 - After a jump: decorations clear, status returns to idle, the hit is
   revealed. Flash is off.
+- `Esc` cancels flash and leaves any added cursors in place.
 - Documents are never edited by flash or by the anchor swap.
 
 ## Anchor swap
@@ -69,4 +94,4 @@ primary selection's anchor and active position without editing.
 
 ## Acceptance
 
-See `SPEC-tests.md`. Version 0.2.0.
+See `SPEC-tests.md`. Version 0.3.0.

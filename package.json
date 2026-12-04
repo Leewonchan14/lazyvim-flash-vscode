@@ -1,8 +1,8 @@
 {
   "name": "lazyvim-flash-vscode",
   "displayName": "LazyVim Flash",
-  "description": "flash.nvim 스타일 flash 점프 — Alt+S 하나로 보이는 텍스트에 라벨을 띄우고 한 글자로 점프",
-  "version": "0.2.0",
+  "description": "flash.nvim 스타일 flash 점프 — Alt+S 하나로 보이는 텍스트에 라벨을 띄우고 한 글자로 점프, Shift+라벨로 멀티커서",
+  "version": "0.3.0",
   "publisher": "leewonchan14",
   "license": "MIT",
   "engines": {
@@ -17,7 +17,8 @@
     "lazyvim",
     "navigation",
     "korean",
-    "diff"
+    "diff",
+    "multicursor"
   ],
   "main": "./dist/extension.js",
   "browser": "./dist/extension.js",
@@ -61,7 +62,7 @@
       {
         "command": "lazyvimFlash.flash",
         "key": "alt+s",
-        "when": "editorTextFocus"
+        "when": "editorTextFocus || editorFocus || webviewFocus"
       },
       {
         "command": "lazyvimFlash.swapSelectionEnds",
@@ -90,7 +91,7 @@
         "lazyvimFlash.labelCharset": {
           "type": "string",
           "default": "asdfghjklqwertyuiopzxcvbnm",
-          "description": "힌트 라벨로 사용할 문자 순서. 가까운 매치일수록 앞 문자를 받고, 이어서 각 문자의 대문자가 사용됩니다."
+          "description": "힌트 라벨로 사용할 소문자 문자 순서. 가까운 매치일수록 앞 문자를 받습니다. Shift+라벨은 멀티커서 추가입니다."
         },
         "lazyvimFlash.smartCase": {
           "type": "boolean",
@@ -113,7 +114,7 @@
     "test:integration": "node tests/integration/run.mjs",
     "test:ui": "node tests/ui/run.mjs",
     "test": "npm run test:unit && npm run test:integration",
-    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.2.0.vsix"
+    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.3.0.vsix"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

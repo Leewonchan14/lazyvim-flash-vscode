@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { assignLabels, expandLabelCharset } from './core/labels';
+import { assignLabels, labelChars } from './core/labels';
 import { continuationChars, findExactMatches, isCaseSensitiveQuery } from './core/search';
 import type {
   LabeledHit,
@@ -64,9 +64,8 @@ export function computeFlashHits(
   }
   const columns = Math.max(80, longest);
 
-  const labelChars = expandLabelCharset(labelCharset);
-  const labelOptions: LabelOptions = {
-    charset: labelChars.join(''),
+  const options: LabelOptions = {
+    charset: labelChars(labelCharset).join(''),
     cursor: {
       line: session.entryCursor.line,
       character: session.entryCursor.character,
@@ -74,5 +73,5 @@ export function computeFlashHits(
     columns,
     exclude: continuationChars(lines, hits, { caseSensitive }),
   };
-  return { hits, labeled: assignLabels(hits, labelOptions) };
+  return { hits, labeled: assignLabels(hits, options) };
 }

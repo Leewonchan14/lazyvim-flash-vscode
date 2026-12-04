@@ -27,6 +27,8 @@ const screenshotNames = [
   '01-launch.png',
   '02-flash-labels.png',
   '03-after-jump.png',
+  '04-korean.png',
+  '05-korean-jump.png',
 ];
 
 if (!process.env.DISPLAY) {
@@ -148,6 +150,17 @@ async function statusBarText(page) {
   }
 }
 
+async function waitForStatusBar(page, includes, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let text = '';
+  while (Date.now() < deadline) {
+    text = await statusBarText(page);
+    if (text.includes(includes)) return text;
+    await sleep(500);
+  }
+  return text;
+}
+
 async function capture(page, name, shots) {
   const file = path.join(artifactsDir, name);
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -179,6 +192,7 @@ async function runCdpScenario(page) {
 
   await page.waitForSelector('.monaco-workbench', { timeout: 90_000 });
   await page.waitForSelector('.monaco-editor', { timeout: 60_000 });
+  await waitForStatusBar(page, 'FLASH', 60_000);
   await sleep(1500);
   await page
     .locator('.monaco-editor .view-lines')
@@ -200,16 +214,14 @@ async function runCdpScenario(page) {
   }
 
   await page.keyboard.press('Alt+s');
-  await sleep(700);
-  status = await statusBarText(page);
+  status = await waitForStatusBar(page, 's: … · 0');
   if (!status.includes('s: … · 0')) {
     throw new Error(`status bar is not the empty flash state: ${JSON.stringify(status)}`);
   }
 
   await page.keyboard.type('fla', { delay: 150 });
-  await sleep(700);
+  status = await waitForStatusBar(page, 'fla');
   await capture(page, '02-flash-labels.png', shots);
-  status = await statusBarText(page);
   if (!status.includes('fla')) {
     throw new Error(`status bar does not contain fla while flashing: ${JSON.stringify(status)}`);
   }
@@ -219,11 +231,34 @@ async function runCdpScenario(page) {
   // Query `fla` excludes continuation `s`, so labels start a, d, f, ...; `a`
   // is the first label.
   await page.keyboard.press('a');
-  await sleep(700);
+  status = await waitForStatusBar(page, 'FLASH');
   await capture(page, '03-after-jump.png', shots);
-  status = await statusBarText(page);
   if (!status.includes('FLASH')) {
     throw new Error(`status bar does not return to FLASH after the jump: ${JSON.stringify(status)}`);
+  }
+
+  // Korean evidence: reopen flash and inject a composed Korean query. If the
+  // CDP injection does not reach the `type` command, skip (the integration
+  // test covers the Korean query path deterministically).
+  await page.keyboard.press('Alt+s');
+  status = await waitForStatusBar(page, 's: … · 0');
+  await page.keyboard.insertText('한글');
+  status = await waitForStatusBar(page, '한글', 5_000);
+  if (status.includes('한글')) {
+    console.log('[ui] korean injection accepted');
+    await capture(page, '04-korean.png', shots);
+    if (/· [1-9]/.test(status)) {
+      await page.keyboard.press('a');
+      status = await waitForStatusBar(page, 'FLASH');
+      await capture(page, '05-korean-jump.png', shots);
+      if (!status.includes('FLASH')) {
+        throw new Error(
+          `status bar does not return to FLASH after the Korean jump: ${JSON.stringify(status)}`
+        );
+      }
+    }
+  } else {
+    console.log('[ui] korean injection unavailable (skipped)');
   }
 
   return shots;

@@ -65,7 +65,9 @@ export class DecorationManager implements vscode.Disposable {
 
     const activeLine = editor.selection.active.line;
     const lineText = editor.document.lineAt(activeLine).text;
-    const promptCharacter = Math.max(0, lineText.length - 1);
+    // End-of-line position: an `after` decoration here must not split the last
+    // character of the line (it rendered as `flas⟨…⟩h` when placed at len-1).
+    const promptCharacter = lineText.length;
     const promptRange = new vscode.Range(activeLine, promptCharacter, activeLine, promptCharacter);
 
     editor.setDecorations(this.matchType, matchRanges);

@@ -16,6 +16,7 @@ import {
   ensureOff,
   escape,
   exec,
+  EXTENSION_ID,
   freshFixture,
   lineText,
   openScratch,
@@ -352,7 +353,7 @@ describe('feature', () => {
       new vscode.Position(1, 2),
       new vscode.Position(1, 4)
     );
-    await tick();
+    await settleSelection(editor);
 
     await exec('lazyvimFlash.flash');
     await typeText(editor, 'fla');
@@ -408,7 +409,7 @@ describe('feature', () => {
       new vscode.Position(1, 2),
       new vscode.Position(3, 4)
     );
-    await tick();
+    await settleSelection(editor);
     assertPosition(editor.selection.anchor, 1, 2);
     assertPosition(editor.selection.active, 3, 4);
 
@@ -497,6 +498,147 @@ describe('feature', () => {
       await tick(200);
       fs.rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  it('multi-diff (vscode.changes): flash resolves the visible modified side', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lazyvim-flash-changes-'));
+    const leftPath = path.join(directory, 'left.txt');
+    const rightPath = path.join(directory, 'right.txt');
+    const leftText = 'left side untouched\n';
+    const rightText = '  m.failedLigands\n  m.failedLigands\n  m.failedLigands\n';
+    fs.writeFileSync(leftPath, leftText, 'utf8');
+    fs.writeFileSync(rightPath, rightText, 'utf8');
+
+    try {
+      // Close leftover editors so the changes tab is the active surface (its
+      // input is the multi-diff `textDiffs` list the extension must resolve).
+      await exec('workbench.action.closeAllEditors').catch(() => undefined);
+      await tick(300);
+
+      await exec(
+        'vscode.changes',
+        'Flash Changes',
+        [[vscode.Uri.file(rightPath), vscode.Uri.file(leftPath), vscode.Uri.file(rightPath)]]
+      );
+      await tick(1000);
+
+      const right = vscode.window.visibleTextEditors.find(
+        (candidate) => candidate.document.uri.fsPath === rightPath
+      );
+      assert.ok(right, 'multi-diff modified side is not visible');
+      const left = vscode.window.visibleTextEditors.find(
+        (candidate) => candidate.document.uri.fsPath === leftPath
+      );
+      assert.ok(left, 'multi-diff original side is not visible');
+      const leftStart = left.selection.active;
+
+      setCursor(right, 0, 0);
+      await tick();
+
+      await exec('lazyvimFlash.flash');
+      await typeText(right, 'm.f');
+
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'm.f');
+      assert.equal(state.hits.length, 3);
+      assert.deepEqual(
+        state.hits.map((hit) => [hit.line, hit.start]),
+        [
+          [0, 2],
+          [1, 2],
+          [2, 2],
+        ]
+      );
+      assert.deepEqual(
+        state.hits.map((hit) => hit.label),
+        ['s', 'd', 'f']
+      );
+
+      await typeText(right, state.hits[0].label);
+
+      state = await debugState();
+      assert.equal(state.phase, 'off');
+      assert.ok(
+        await waitForSelection(right, { line: 0, character: 2 }, { line: 0, character: 2 }),
+        'multi-diff jump did not settle on the hit'
+      );
+      assertPosition(right.selection.active, 0, 2);
+
+      const leftDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(leftPath));
+      const rightDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(rightPath));
+      assert.equal(leftDoc.getText(), leftText);
+      assert.equal(rightDoc.getText(), rightText);
+      assert.equal(leftDoc.isDirty, false);
+      assert.equal(rightDoc.isDirty, false);
+      assertPosition(left.selection.active, leftStart.line, leftStart.character, 'left cursor');
+    } finally {
+      await escape();
+      await exec('workbench.action.closeAllEditors').catch(() => undefined);
+      await tick(200);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('webview surface: flash does not start without a text editor', async () => {
+    await freshFixture();
+    await exec('workbench.action.closeAllEditors').catch(() => undefined);
+    await tick(300);
+
+    // The Settings editor is a webview tab: no `activeTextEditor`, and the
+    // tab input must not fall through to an unrelated visible editor.
+    await exec('workbench.action.openSettings', `@ext:${EXTENSION_ID}`).catch(() => undefined);
+    await tick(1200);
+
+    await exec('lazyvimFlash.flash');
+    await tick();
+    const state = await debugState();
+    assert.equal(state.phase, 'off');
+    assert.equal(state.searchMode, null);
+    assert.deepEqual(state.hits, []);
+    assert.match(state.statusText, /FLASH/);
+
+    await exec('workbench.action.closeAllEditors').catch(() => undefined);
+    await tick(200);
+  });
+
+  it('Shift+label adds a cursor, keeps flash open; Esc leaves the cursors', async () => {
+    const editor = await freshFixture();
+    const originalText = editor.document.getText();
+
+    await exec('lazyvimFlash.flash');
+    await typeText(editor, 'flash');
+
+    const before = await debugState();
+    assert.equal(before.phase, 'flash');
+    assert.equal(before.hits.length, 6);
+    const target = before.hits[1];
+
+    await typeText(editor, target.label.toUpperCase());
+
+    const during = await debugState();
+    assert.equal(during.phase, 'flash');
+    assert.equal(during.query, 'flash', 'Shift+label must not extend the query');
+    assert.deepEqual(during.hits, before.hits, 'Shift+label must not change the hits');
+    await settleSelection(editor);
+    assert.equal(editor.selections.length, 2, 'expected two selections');
+    assert.ok(
+      editor.selections.some(
+        (selection) =>
+          selection.active.line === target.line &&
+          selection.active.character === target.start
+      ),
+      'added cursor is not at the shifted label hit'
+    );
+
+    assert.equal(editor.document.getText(), originalText);
+
+    await escape();
+    const state = await debugState();
+    assert.equal(state.phase, 'off');
+    await settleSelection(editor);
+    assert.equal(editor.selections.length, 2, 'Esc must leave the added cursors in place');
+    assertPristine(editor, originalText);
   });
 
   it('a full flash and jump never edits the document', async () => {

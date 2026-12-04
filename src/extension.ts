@@ -8,12 +8,16 @@ import {
 import { computeFlashHits, type FlashSession } from './flash';
 import { formatFlashPrompt, formatStatus, StatusBar } from './status';
 import type { DebugState, LabeledHit, Phase } from './shared';
+import { resolveSurfaceEditor, type SurfaceTabInput } from './surfaces';
 
 /** Text with no control/format/line-separator code points. */
 function isPrintableText(text: string): boolean {
   if (text.length === 0) return false;
   return !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text);
 }
+
+/** Status-bar message shown when the active surface exposes no text editor. */
+const NO_EDITOR_MESSAGE = 'flash: 이 화면에서는 텍스트 편집기를 찾을 수 없습니다';
 
 /**
  * Flash-only controller. The editor captured at entry is authoritative:
@@ -29,12 +33,15 @@ class Controller implements vscode.Disposable {
 
   private decoratedEditor: vscode.TextEditor | null = null;
   private decorationCounts: DecorationCounts = { ...ZERO_DECORATION_COUNTS };
+  /** Last text editor that held focus; used when `activeTextEditor` is null. */
+  private lastFocusedEditor: vscode.TextEditor | null = vscode.window.activeTextEditor ?? null;
   /** Guards delayed re-assertions of the last flash jump. */
   private jumpSeq = 0;
 
   constructor() {
     this.subscriptions.push(
       vscode.window.onDidChangeActiveTextEditor((next) => this.onActiveEditorChanged(next)),
+      vscode.window.onDidChangeTextEditorSelection((event) => this.onSelectionChanged(event)),
       vscode.workspace.onDidChangeTextDocument(() => this.onDocumentChanged()),
       vscode.workspace.onDidChangeConfiguration((event) => this.onConfigurationChanged(event))
     );
@@ -53,8 +60,11 @@ class Controller implements vscode.Disposable {
   }
 
   startFlash(): void {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor) return;
+    const editor = this.resolveFlashEditor();
+    if (!editor) {
+      void vscode.window.setStatusBarMessage(NO_EDITOR_MESSAGE, 2000);
+      return;
+    }
 
     this.clearDecorations();
     const selection = editor.selection;
@@ -164,11 +174,36 @@ class Controller implements vscode.Disposable {
         this.jumpTo(labeled);
         return;
       }
+
+      // Shift+label adds a cursor without changing the query or labels.
+      const extension = session.hits.find(
+        (hit) => hit.label !== text && hit.label.toUpperCase() === text
+      );
+      if (extension) {
+        this.addCursorAt(extension);
+        return;
+      }
     }
 
     if (!isPrintableText(text)) return;
     session.query += text;
     this.recompute();
+  }
+
+  /** Add a selection/cursor at `hit` and keep flash open. */
+  private addCursorAt(hit: LabeledHit): void {
+    const session = this.flash;
+    if (!session) return;
+
+    const editor = session.editor;
+    const target = new vscode.Position(hit.line, hit.start);
+    const selection = session.anchor
+      ? new vscode.Selection(session.anchor, target)
+      : new vscode.Selection(target, target);
+
+    // The same position added twice is a no-op.
+    if (editor.selections.some((current) => current.isEqual(selection))) return;
+    editor.selections = [...editor.selections, selection];
   }
 
   private jumpTo(hit: LabeledHit): void {
@@ -250,12 +285,37 @@ class Controller implements vscode.Disposable {
     );
   }
 
+  // ------------------------------------------------------------- surfaces
+
+  /** The editor flash may use on the active surface. */
+  private resolveFlashEditor(): vscode.TextEditor | null {
+    // The shipped `TabInput` typings expose no multi-diff member.
+    const tabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
+      | SurfaceTabInput
+      | undefined;
+    return resolveSurfaceEditor(
+      vscode.window.activeTextEditor ?? null,
+      this.lastFocusedEditor,
+      vscode.window.visibleTextEditors,
+      tabInput
+    );
+  }
+
   // -------------------------------------------------------------- events
 
   private onActiveEditorChanged(next: vscode.TextEditor | undefined): void {
+    if (this.lastFocusedEditor && !vscode.window.visibleTextEditors.includes(this.lastFocusedEditor)) {
+      this.lastFocusedEditor = null;
+    }
+    if (next) this.lastFocusedEditor = next;
+
     const session = this.flash;
     if (!session) return;
     if (next !== session.editor) this.cancelFlash();
+  }
+
+  private onSelectionChanged(event: vscode.TextEditorSelectionChangeEvent): void {
+    this.lastFocusedEditor = event.textEditor;
   }
 
   private onDocumentChanged(): void {

@@ -1,22 +1,17 @@
 import type { LabelOptions, LabeledHit, SearchHit } from '../shared';
 
 /**
- * Label characters in flash.nvim order: the configured charset followed by
- * each character's uppercase form, deduplicated while preserving order.
+ * Label characters in configured order, deduplicated. Labels are the
+ * configured (lowercase) charset only: there is no automatic uppercase
+ * expansion, because `Shift`+label is reserved for adding a cursor.
  */
-export function expandLabelCharset(charset: string): string[] {
+export function labelChars(charset: string): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
-  const add = (character: string): void => {
-    if (seen.has(character)) return;
+  for (const character of charset) {
+    if (seen.has(character)) continue;
     seen.add(character);
     result.push(character);
-  };
-
-  for (const character of charset) add(character);
-  for (const character of charset) {
-    const upper = character.toUpperCase();
-    if (upper.length === 1) add(upper);
   }
   return result;
 }

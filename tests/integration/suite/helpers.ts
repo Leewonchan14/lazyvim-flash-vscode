@@ -58,6 +58,26 @@ export async function exec<T>(command: string, ...args: unknown[]): Promise<T> {
   return (await vscode.commands.executeCommand<T>(command, ...args)) as T;
 }
 
+/** Poll until `line` is inside the editor's rendered (visible) ranges. */
+export async function waitForVisibleLine(
+  editor: vscode.TextEditor,
+  line: number,
+  timeoutMs = 4000
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (
+      editor.visibleRanges.some(
+        (range) => range.start.line <= line && range.end.line >= line
+      )
+    ) {
+      return true;
+    }
+    await delay(25);
+  }
+  return false;
+}
+
 /** Poll until the editor reports the expected primary selection. */
 export async function waitForSelection(
   editor: vscode.TextEditor,
@@ -98,9 +118,12 @@ export async function openFixture(): Promise<vscode.TextEditor> {
     preview: false,
     preserveFocus: false,
   });
+  // Flash only searches rendered lines; wait for the fixture's last content
+  // line before tests measure hits.
+  await waitForVisibleLine(editor, 9);
   const start = new vscode.Position(0, 0);
   editor.selection = new vscode.Selection(start, start);
-  await tick();
+  await settleSelection(editor);
   return editor;
 }
 
@@ -114,6 +137,8 @@ export async function openScratch(content: string): Promise<vscode.TextEditor> {
     preview: false,
     preserveFocus: false,
   });
+  const contentLines = content.replace(/\n$/, '').split('\n').length;
+  await waitForVisibleLine(editor, Math.max(0, contentLines - 1));
   await tick();
   return editor;
 }
