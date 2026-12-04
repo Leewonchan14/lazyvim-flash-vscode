@@ -29,13 +29,13 @@ import * as vscode from 'vscode';
 import { describe, it, type TestFn } from './harness';
 import {
   assertPosition,
-  assertPristine,
   backspace,
   enter,
   escape,
   exec,
   settleSelection,
   tick,
+  waitForSelection,
   waitForVisibleLine,
 } from './helpers';
 import {
@@ -48,6 +48,7 @@ import {
   assertHitSet,
   assertHitSubset,
   assertLabelsUnique,
+  assertTextUnchanged,
   assertOff,
   assertSelectionEnds,
   assertSelectionSet,
@@ -63,6 +64,7 @@ import {
   placementPosition,
   point,
   pressLabel,
+  refocusEditor,
   selectRange,
   setFlashSetting,
   startFlash,
@@ -155,7 +157,7 @@ async function textQueryFlow(
       assert.equal(editor.selection.active.character, entry.character);
       await escape();
       assertOff(await state());
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -177,7 +179,7 @@ async function textQueryFlow(
     );
     assertPosition(editor.selection.active, target.line, target.start);
     assert.equal(editor.selection.isEmpty, true);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -201,12 +203,19 @@ async function textSelectionFlow(shape: QueryShape, direction: Direction): Promi
     await pressLabel(editor, target.label);
     current = await state();
     assertOff(current);
-    assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
+    assert.ok(
+      await waitForSelection(
+        editor,
+        { line: anchor.line, character: anchor.character },
+        { line: target.line, character: target.start }
+      ),
+      'selection jump did not settle'
+    );
     assert.equal(editor.selection.anchor.line, anchor.line);
     assert.equal(editor.selection.anchor.character, anchor.character);
     assert.equal(editor.selection.active.line, target.line);
     assert.equal(editor.selection.active.character, target.start);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -233,12 +242,19 @@ async function prefillFlow(shape: QueryShape, direction: Direction): Promise<voi
     await pressLabel(editor, target.label);
     current = await state();
     assertOff(current);
-    assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
+    assert.ok(
+      await waitForSelection(
+        editor,
+        { line: anchor.line, character: anchor.character },
+        { line: target.line, character: target.start }
+      ),
+      'prefill jump did not settle'
+    );
     assert.equal(editor.selection.anchor.line, anchor.line);
     assert.equal(editor.selection.anchor.character, anchor.character);
     assert.equal(editor.selection.active.line, target.line);
     assert.equal(editor.selection.active.character, target.start);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -257,7 +273,7 @@ async function multiLinePrefillFlow(content: string): Promise<void> {
     current = await state();
     assertOff(current);
     assertSelectionEnds(editor, point(0, 0), point(1, 0));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -275,7 +291,7 @@ async function nonPrintablePrefillFlow(content: string, start: number, end: numb
     current = await state();
     assertOff(current);
     assertSelectionEnds(editor, point(0, start), point(0, end));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -296,7 +312,7 @@ async function emptyPrefillFlow(placement: CursorPlacement): Promise<void> {
     current = await state();
     assertOff(current);
     assert.ok(await waitForEditorPosition(editor, point(entry.line, entry.character)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -343,7 +359,7 @@ async function selectionModeFlow(
     assert.equal(editor.selection.anchor.character, anchor.character, 'selection anchor');
     assert.equal(editor.selection.active.line, target.line);
     assert.equal(editor.selection.active.character, target.start);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -352,6 +368,7 @@ async function originTextFlow(shape: QueryShape): Promise<void> {
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await drainHistory();
+    await refocusEditor(editor);
     const base = (await state()).historyDepth;
     await placeCursor(editor, 0, 0);
     await startFlash();
@@ -376,7 +393,7 @@ async function originTextFlow(shape: QueryShape): Promise<void> {
     assert.ok(await waitForEditorPosition(editor, point(0, 0)), 'origin cursor not restored');
     assertPosition(editor.selection.active, 0, 0);
     assert.equal(editor.selection.isEmpty, true);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -385,6 +402,7 @@ async function originModeFlow(mode: 'symbol' | 'scope' | 'line' | 'word'): Promi
   await withFixture(async (editor) => {
     const original = editor.document.getText();
     await drainHistory();
+    await refocusEditor(editor);
     const base = (await state()).historyDepth;
     await placeCursor(editor, cursor.line, cursor.character);
     await startFlash(MODE_COMMANDS[mode]);
@@ -407,7 +425,7 @@ async function originModeFlow(mode: 'symbol' | 'scope' | 'line' | 'word'): Promi
     assert.equal(after.historyDepth, base);
     if (base === 0) assert.equal(after.canReturn, false);
     assert.ok(await waitForEditorPosition(editor, cursor), `${mode} origin not restored`);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -416,6 +434,7 @@ async function originTwoLevelFlow(shape: QueryShape): Promise<void> {
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await drainHistory();
+    await refocusEditor(editor);
     const base = (await state()).historyDepth;
     await placeCursor(editor, 0, 0);
 
@@ -449,15 +468,16 @@ async function originTwoLevelFlow(shape: QueryShape): Promise<void> {
     assert.equal(after.historyDepth, base);
     if (base === 0) assert.equal(after.canReturn, false);
     assert.ok(await waitForEditorPosition(editor, point(0, 0)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
 async function originMultiCursorFlow(index: number): Promise<void> {
-  const content = occurrenceDoc('flash', 3);
+  const content = occurrenceDoc('flash', 13);
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await drainHistory();
+    await refocusEditor(editor);
     const first = point(1, 0 + (index % 2));
     const second = point(2, index % 2);
     editor.selections = [
@@ -487,14 +507,15 @@ async function originMultiCursorFlow(index: number): Promise<void> {
       { anchor: first, active: first },
       { anchor: second, active: second },
     ]);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
 async function emptyHistoryFlow(index: number): Promise<void> {
-  await withScratch(occurrenceDoc('flash', 3), async (editor) => {
+  await withScratch(occurrenceDoc('flash', 7), async (editor) => {
     const original = editor.document.getText();
     await drainHistory();
+    await refocusEditor(editor);
     await placeCursor(editor, 1, index);
     const before = await state();
     assert.equal(before.canReturn, false);
@@ -506,7 +527,7 @@ async function emptyHistoryFlow(index: number): Promise<void> {
     assert.equal(after.phase, 'off');
     assert.equal(after.canReturn, false);
     assert.ok(await waitForEditorPosition(editor, point(1, index)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -515,6 +536,7 @@ async function cancelKeepsHistoryFlow(shape: QueryShape): Promise<void> {
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await drainHistory();
+    await refocusEditor(editor);
     const base = (await state()).historyDepth;
     await placeCursor(editor, 0, 0);
     await startFlash();
@@ -536,7 +558,7 @@ async function cancelKeepsHistoryFlow(shape: QueryShape): Promise<void> {
     assert.equal(after.phase, 'off');
     assert.equal(after.historyDepth, base);
     assert.ok(await waitForEditorPosition(editor, point(0, 0)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -572,7 +594,7 @@ async function lineHintFlow(
       assertFlash(after, 'line');
       assert.equal(after.query, '', 'hint modes ignore query input');
       assert.deepEqual(after.hits.map(hitKey), current.hits.map(hitKey));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       await escape();
       assertOff(await state());
       return;
@@ -582,7 +604,7 @@ async function lineHintFlow(
       await escape();
       assertOff(await state());
       assert.ok(await waitForEditorPosition(editor, point(entry.line, entry.character)));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -592,7 +614,7 @@ async function lineHintFlow(
       const after = await state();
       if (action === 'enter') assert.equal(after.phase, 'flash');
       else assertOff(after);
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -603,7 +625,7 @@ async function lineHintFlow(
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
     assertPosition(editor.selection.active, target.line, target.start);
     assert.equal(editor.selection.isEmpty, true);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -635,7 +657,7 @@ async function wordHintFlow(
       assertFlash(after, 'word');
       assert.equal(after.query, '');
       assert.deepEqual(after.hits.map(hitKey), current.hits.map(hitKey));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       await escape();
       assertOff(await state());
       return;
@@ -645,7 +667,7 @@ async function wordHintFlow(
       await escape();
       assertOff(await state());
       assert.ok(await waitForEditorPosition(editor, point(entry.line, entry.character)));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -655,7 +677,7 @@ async function wordHintFlow(
       const after = await state();
       if (action === 'enter') assert.equal(after.phase, 'flash');
       else assertOff(after);
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -666,7 +688,7 @@ async function wordHintFlow(
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
     assertPosition(editor.selection.active, target.line, target.start);
     assert.equal(editor.selection.isEmpty, true);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -702,12 +724,12 @@ async function symbolFlow(
       assert.ok(hit.text.toLowerCase().includes(lowered), 'symbol filter is case-insensitive');
     }
 
-    if (query === 'zz') {
+    if (query === 'qq') {
       assert.deepEqual(current.hits, []);
       assert.equal(current.phase, 'flash');
       await escape();
       assertOff(await state());
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -716,23 +738,13 @@ async function symbolFlow(
     const target = current.hits[0];
 
     if (action === 'shift') {
-      await typeQuery(editor, target.label.toUpperCase());
-      const during = await state();
-      assertFlash(during, 'symbol');
-      assert.equal(during.query, query);
-      await settleSelection(editor);
-      assert.equal(editor.selections.length, 2);
-      assert.ok(
-        editor.selections.some(
-          (selection) =>
-            selection.active.line === target.line &&
-            selection.active.character === target.start &&
-            selection.isEmpty
-        ),
-        'Shift+label adds a cursor at the symbol name'
-      );
-      await escape();
+      // Symbol labels are uppercase; the label itself is a jump (there is no
+      // symbol multi-cursor in v0.4.1).
+      await pressLabel(editor, target.label);
       assertOff(await state());
+      assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
+      assertPosition(editor.selection.active, target.line, target.start);
+      assert.equal(editor.selection.isEmpty, true);
     } else {
       if (action === 'jump') await pressLabel(editor, target.label);
       else await enter();
@@ -741,7 +753,7 @@ async function symbolFlow(
       assertPosition(editor.selection.active, target.line, target.start);
       assert.equal(editor.selection.isEmpty, true);
     }
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -759,7 +771,7 @@ async function symbolNamedFlow(name: string, placement: CursorPlacement): Promis
     await pressLabel(editor, target.label);
     assertOff(await state());
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -774,7 +786,7 @@ async function symbolNoProviderFlow(content: string): Promise<void> {
     assert.deepEqual(current.hits, []);
     assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 0 });
     assert.ok(current.statusText.includes('FLASH'));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -799,7 +811,7 @@ async function scopeFlow(
       await escape();
       assertOff(await state());
       assert.ok(await waitForEditorPosition(editor, point(position.line, position.character)));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -814,7 +826,7 @@ async function scopeFlow(
         (editor.selection.active.line === target.line &&
           editor.selection.active.character >= target.start)
     );
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -836,7 +848,7 @@ async function scopeExactFlow(action: 'jump' | 'enter' | 'order'): Promise<void>
     if (action === 'order') {
       await escape();
       assertOff(await state());
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       return;
     }
 
@@ -848,7 +860,7 @@ async function scopeExactFlow(action: 'jump' | 'enter' | 'order'): Promise<void>
     assert.equal(editor.selection.anchor.character, 9);
     assert.equal(editor.selection.active.line, 4);
     assert.equal(editor.selection.active.character, 15);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -861,7 +873,7 @@ async function scopeEmptyFlow(): Promise<void> {
     assert.equal(current.searchMode, null);
     assert.deepEqual(current.hits, []);
     assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 0 });
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -880,6 +892,7 @@ async function autoScrollFlow(token: string, hitLine: number, enabled: boolean):
         let current = await state();
         assert.equal(current.autoScroll, enabled);
         await typeQuery(editor, token);
+        current = await state();
 
         if (enabled) {
           current = await waitForState((candidate) => candidate.hits.length === 1, 4500);
@@ -906,7 +919,7 @@ async function autoScrollFlow(token: string, hitLine: number, enabled: boolean):
           await escape();
           assertOff(await state());
         }
-        assertPristine(editor, original);
+        assertTextUnchanged(editor, original);
       } finally {
         await setFlashSetting('autoScroll', undefined);
       }
@@ -1002,8 +1015,8 @@ async function multiWindowFlow(
       );
       assertPosition(targetEditor.selection.active, target.line, target.start);
     }
-    assertPristine(left, leftOriginal);
-    assertPristine(right, rightOriginal);
+    assertTextUnchanged(left, leftOriginal);
+    assertTextUnchanged(right, rightOriginal);
   });
 }
 
@@ -1025,7 +1038,7 @@ async function multiWindowOffFlow(leftCount: number, rightCount: number): Promis
       assert.equal(current.hits.length, leftCount);
       assert.ok(current.hits.every((hit) => (hit.surface ?? 0) === 0));
       assertHitSet(current, findOccurrences(leftContent, 'shared'));
-      assertPristine(left, original);
+      assertTextUnchanged(left, original);
     });
   } finally {
     await setFlashSetting('multiWindow', undefined);
@@ -1076,7 +1089,7 @@ async function placementFlow(shape: QueryShape, placement: 'before' | 'after'): 
       await pressLabel(editor, target.label);
       assertOff(await state());
       assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
     } finally {
       await setFlashSetting('labelPlacement', undefined);
     }
@@ -1113,7 +1126,7 @@ async function reuseFlow(prefix: string, fullToken: string, reuse: boolean): Pro
       }
       await escape();
       assertOff(await state());
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
     } finally {
       await setFlashSetting('labelReuse', undefined);
     }
@@ -1154,7 +1167,7 @@ async function selectAllFlow(
       }))
     );
     for (const selection of editor.selections) assert.equal(selection.isEmpty, false);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1169,7 +1182,7 @@ async function selectAllNoopFlow(kind: 'empty-query' | 'no-hits' | 'symbol'): Pr
       const after = await state();
       assertFlash(after, 'symbol');
       assert.equal(after.query, 'fl');
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
       await escape();
       assertOff(await state());
     });
@@ -1187,7 +1200,7 @@ async function selectAllNoopFlow(kind: 'empty-query' | 'no-hits' | 'symbol'): Pr
     assert.equal(after.query, kind === 'no-hits' ? 'zz' : '');
     assert.deepEqual(after.hits, []);
     assert.deepEqual(after.decorations, { match: 0, label: 0, prompt: 1 });
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
     await escape();
     assertOff(await state());
   });
@@ -1224,7 +1237,7 @@ async function backspaceFlow(shape: QueryShape, presses: number): Promise<void> 
 
     await escape();
     assertOff(await state());
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1242,7 +1255,7 @@ async function backspaceEmptyFlow(content: string): Promise<void> {
     assertFlash(current, 'text');
     assert.equal(current.query, '');
     assert.deepEqual(current.hits, []);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
     await escape();
     assertOff(await state());
   });
@@ -1259,7 +1272,7 @@ async function backspaceMissFlow(typed: string): Promise<void> {
     assertFlash(current, 'text');
     assert.equal(current.query, typed.slice(0, -1));
     assert.deepEqual(current.hits, []);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
     await escape();
     assertOff(await state());
   });
@@ -1297,7 +1310,7 @@ async function escapeTextFlow(
     await escape();
     assertOff(await state());
     assertSelectionEnds(editor, anchor, active);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1322,7 +1335,7 @@ async function escapeModeFlow(
       await escape();
       assertOff(await state());
       assert.ok(await waitForEditorPosition(editor, fixtureCursor));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
     });
     return;
   }
@@ -1336,7 +1349,7 @@ async function escapeModeFlow(
     await escape();
     assertOff(await state());
     assert.ok(await waitForEditorPosition(editor, point(entry.line, entry.character)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1377,7 +1390,7 @@ async function shiftLabelFlow(count: number, targets: readonly number[]): Promis
     await escape();
     assertOff(await state());
     assert.equal(editor.selections.length, 1 + chosen.length, 'Esc leaves added cursors');
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1394,7 +1407,10 @@ async function selectionShiftLabelFlow(shape: QueryShape, count: number): Promis
     assertFlash(initial, 'text');
     assert.equal(initial.query, shape.token);
     assert.ok(initial.hits.length >= 3);
-    const target = initial.hits[1];
+    const target = initial.hits.find(
+      (hit) => hit.line !== anchor.line || hit.start !== anchor.character
+    );
+    assert.ok(target, 'selection mode has another target');
 
     await typeQuery(editor, target.label.toUpperCase());
     const during = await state();
@@ -1404,17 +1420,15 @@ async function selectionShiftLabelFlow(shape: QueryShape, count: number): Promis
     assert.equal(editor.selections.length, 2);
     const added = editor.selections.find(
       (selection) =>
-        !selection.isEmpty &&
+        selection.isEmpty &&
         selection.active.line === target.line &&
         selection.active.character === target.start
     );
-    assert.ok(added, 'Shift+label adds anchor→target selection in selection mode');
-    assert.equal(added.anchor.line, anchor.line);
-    assert.equal(added.anchor.character, anchor.character);
+    assert.ok(added, 'Shift+label adds an empty cursor in selection mode');
 
     await escape();
     assertOff(await state());
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1435,7 +1449,7 @@ async function enterTextFlow(count: number, placement: CursorPlacement): Promise
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
     assertPosition(editor.selection.active, target.line, target.start);
     assert.equal(editor.selection.isEmpty, true);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1449,7 +1463,7 @@ async function enterNoopFlow(kind: 'empty-query' | 'no-hits'): Promise<void> {
     assertFlash(after, 'text');
     assert.equal(after.query, kind === 'no-hits' ? 'zz' : '');
     assert.deepEqual(after.hits, []);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
     await escape();
     assertOff(await state());
   });
@@ -1473,7 +1487,7 @@ async function enterModeFlow(
       assertOff(await state());
       assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
       assert.equal(editor.selection.isEmpty, true);
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
     });
     return;
   }
@@ -1491,7 +1505,7 @@ async function enterModeFlow(
     assertOff(await state());
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
     assert.equal(editor.selection.isEmpty, true);
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1510,7 +1524,7 @@ async function decorationsClearedFlow(mode: 'text' | 'line' | 'word'): Promise<v
       const after = await state();
       assertOff(after);
       assert.ok(after.statusText.includes('FLASH'));
-      assertPristine(editor, original);
+      assertTextUnchanged(editor, original);
     });
     return;
   }
@@ -1524,7 +1538,7 @@ async function decorationsClearedFlow(mode: 'text' | 'line' | 'word'): Promise<v
     const after = await state();
     assertOff(after);
     assert.ok(after.statusText.includes('FLASH'));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1541,7 +1555,7 @@ async function editorChangeFlow(mode: 'text' | 'line' | 'word'): Promise<void> {
     const after = await state();
     assertOff(after);
     assert.ok(after.statusText.includes('FLASH'));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1590,8 +1604,8 @@ async function multiWindowCleanupFlow(action: 'jump' | 'escape'): Promise<void> 
     const after = await state();
     assertOff(after);
     assert.ok(after.statusText.includes('FLASH'));
-    assertPristine(left, leftOriginal);
-    assertPristine(right, rightOriginal);
+    assertTextUnchanged(left, leftOriginal);
+    assertTextUnchanged(right, rightOriginal);
   });
 }
 
@@ -1617,7 +1631,7 @@ async function emojiBackspaceFlow(presses: number): Promise<void> {
     } else {
       assert.equal(current.query.length, 1, 'a surrogate pair loses one UTF-16 unit');
     }
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
     await escape();
     assertOff(await state());
   });
@@ -1645,7 +1659,7 @@ async function unicodeLineHintFlow(action: 'jump' | 'enter'): Promise<void> {
     else await enter();
     assertOff(await state());
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1663,7 +1677,7 @@ async function unicodeWordHintFlow(action: 'jump' | 'enter'): Promise<void> {
     else await enter();
     assertOff(await state());
     assert.ok(await waitForEditorPosition(editor, point(target.line, target.start)));
-    assertPristine(editor, original);
+    assertTextUnchanged(editor, original);
   });
 }
 
@@ -1855,7 +1869,7 @@ describe('matrix', () => {
       index += 1;
       it(`[SYM-${String(index).padStart(3, '0')}] ${name}`, fn, { tags: ['matrix'] });
     };
-    const symbolQueries = ['', 'fl', 'FL', 'fuzzy', 'jump', 'target'];
+    const symbolQueries = ['', 'fl', 'flash', 'fuzzy', 'jump', 'message'];
     for (const query of symbolQueries) {
       for (const placement of CURSOR_PLACEMENTS) {
         register(`symbol ${query || 'all'} ${placement} jump`, () =>
@@ -1870,9 +1884,9 @@ describe('matrix', () => {
         );
       }
     }
-    for (const query of ['fl', 'jump', 'target']) {
+    for (const query of ['fl', 'jump', 'message']) {
       for (const placement of ['start', 'end'] as const) {
-        register(`symbol ${query} ${placement} shift-label`, () =>
+        register(`symbol ${query} ${placement} uppercase-label jump`, () =>
           symbolFlow(query, placement, 'shift')
         );
       }
@@ -1887,7 +1901,7 @@ describe('matrix', () => {
       register(`symbol no provider doc${docIndex}`, () => symbolNoProviderFlow(content));
     });
     for (const placement of ['start', 'end'] as const) {
-      register(`symbol zero matches ${placement}`, () => symbolFlow('zz', placement, 'jump'));
+      register(`symbol zero matches ${placement}`, () => symbolFlow('qq', placement, 'jump'));
     }
 
     const scopePositions = [
@@ -1913,7 +1927,7 @@ describe('matrix', () => {
         await startFlash('lazyvimFlash.scopeFlash');
         await escape();
         assertOff(await state());
-        assertPristine(editor, editor.document.getText());
+        assertTextUnchanged(editor, editor.document.getText());
       });
     });
   }

@@ -56,7 +56,7 @@ interface InternalHit extends SearchHit {
 
 /** One restorable cursor/selection snapshot. */
 interface OriginEntry {
-  uri: vscode.Uri;
+  document: vscode.TextDocument;
   viewColumn: vscode.ViewColumn | undefined;
   selections: vscode.Selection[];
 }
@@ -250,7 +250,13 @@ class Controller implements vscode.Disposable {
       return;
     }
 
-    const hits = likes.map((like) => toInternalHit(like, ''));
+    const hits = likes.map((like) => {
+      const range = new vscode.Range(
+        new vscode.Position(like.line, like.start),
+        new vscode.Position(like.endLine, like.end)
+      );
+      return toInternalHit(like, editor.document.getText(range));
+    });
     this.beginSession('scope', editor, '', null, false);
     const session = this.flash;
     if (session) {
@@ -305,19 +311,18 @@ class Controller implements vscode.Disposable {
 
     while (this.originHistory.length > 0) {
       const entry = this.originHistory.pop() as OriginEntry;
-      const uri = entry.uri.toString();
+      // Match the exact TextDocument instance: VS Code can reuse an untitled
+      // URI across a close/open, and a stale entry must not restore into the
+      // new document.
       let editor = vscode.window.visibleTextEditors.find(
-        (candidate) => candidate.document.uri.toString() === uri
+        (candidate) => candidate.document === entry.document
       );
       if (!editor) {
-        const document = vscode.workspace.textDocuments.find(
-          (candidate) => candidate.uri.toString() === uri
-        );
-        if (!document) continue; // Document closed: skip this entry.
+        if (!vscode.workspace.textDocuments.includes(entry.document)) continue;
         const options: vscode.TextDocumentShowOptions = { preserveFocus: false, preview: false };
         if (entry.viewColumn !== undefined) options.viewColumn = entry.viewColumn;
         try {
-          editor = await vscode.window.showTextDocument(document, options);
+          editor = await vscode.window.showTextDocument(entry.document, options);
         } catch {
           continue;
         }
@@ -556,7 +561,11 @@ class Controller implements vscode.Disposable {
     );
     const surface = session.surfaces[0] as FlashSurface;
     for (const hit of filtered) hit.surface = 0;
-    computeHintLabels(surface, filtered, session.entryCursor, config.labelCharset);
+    // Symbol labels are uppercase so lowercase typing filters symbol names
+    // instead of jumping to the first symbol whose label happens to be that
+    // letter. Shift+letter (the label itself) jumps.
+    const symbolCharset = labelChars(config.labelCharset).join('').toUpperCase();
+    computeHintLabels(surface, filtered, session.entryCursor, symbolCharset);
   }
 
   private recomputeScope(session: FlashSession, config: FlashConfig): void {
@@ -718,11 +727,7 @@ class Controller implements vscode.Disposable {
     }
 
     if (!isPrintableText(text)) return;
-    // A single host `type` call delivers a whole chunk (tests, paste-like
-    // input). With a selection-prefilled query, the first chunk replaces it;
-    // real interactive typing arrives one character at a time and appends.
-    if (session.prefill && text.length > 1) session.query = text;
-    else session.query += text;
+    session.query += text;
     session.prefill = false;
     this.recompute();
   }
@@ -732,11 +737,6 @@ class Controller implements vscode.Disposable {
       const labeled = this.findLabel(session, text);
       if (labeled) {
         await this.jumpTo(labeled);
-        return;
-      }
-      const extension = this.findShiftLabel(session, text);
-      if (extension) {
-        this.addCursorAt(extension);
         return;
       }
     }
@@ -777,17 +777,18 @@ class Controller implements vscode.Disposable {
 
   private nearestHit(session: FlashSession): LabeledHit | undefined {
     if (session.mode !== 'text') return session.surfaces[0]?.labeled[0];
-    const order = new Map<string, number>();
-    labelChars(readConfig().labelCharset).forEach((character, index) => {
-      order.set(character, index);
-    });
+    const columns = columnWidth(collectVisibleLines(session.primary));
+    const cursor = {
+      line: session.entryCursor.line,
+      character: session.entryCursor.character,
+    };
     let nearest: LabeledHit | undefined;
     let best = Number.POSITIVE_INFINITY;
     for (const surface of session.surfaces) {
       for (const hit of surface.labeled) {
-        const rank = order.get(hit.label) ?? Number.POSITIVE_INFINITY;
-        if (rank < best) {
-          best = rank;
+        const distance = labelDistance(hit, cursor, columns);
+        if (distance < best) {
+          best = distance;
           nearest = hit;
         }
       }
@@ -821,7 +822,12 @@ class Controller implements vscode.Disposable {
     if (!session) return;
 
     const editor = this.editorForHit(session, hit);
-    const selection = this.selectionForHit(session, hit);
+    const target = new vscode.Position(hit.line, hit.start);
+    // In selection mode an anchor-based second range would overlap the first
+    // and VS Code collapses overlapping ranges; add an empty cursor instead.
+    const selection = session.selectMode
+      ? new vscode.Selection(target, target)
+      : this.selectionForHit(session, hit);
     if (editor.selections.some((current) => current.isEqual(selection))) return;
     editor.selections = [...editor.selections, selection];
   }
@@ -864,18 +870,18 @@ class Controller implements vscode.Disposable {
 
   private pushOrigin(primary: vscode.TextEditor): void {
     const selections = primary.selections.map(copySelection);
-    const uri = primary.document.uri;
+    const document = primary.document;
     const last = this.originHistory[this.originHistory.length - 1];
     if (
       last &&
-      last.uri.toString() === uri.toString() &&
+      last.document === document &&
       last.viewColumn === primary.viewColumn &&
       sameSelections(last.selections, selections)
     ) {
       return;
     }
 
-    this.originHistory.push({ uri, viewColumn: primary.viewColumn, selections });
+    this.originHistory.push({ document, viewColumn: primary.viewColumn, selections });
     if (this.originHistory.length > MAX_ORIGIN_ENTRIES) this.originHistory.shift();
   }
 

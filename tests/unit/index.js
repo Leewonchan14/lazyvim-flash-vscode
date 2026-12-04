@@ -2,4 +2,6 @@
 // so `node --test tests/unit/` lands here. Import every unit test file.
 import './exact.test.ts';
 import './labels.test.ts';
+import './hints.test.ts';
+import './symbols.test.ts';
 import './surfaces.test.ts';

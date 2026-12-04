@@ -549,3 +549,30 @@ export function assertSelectionEnds(
   assert.equal(editor.selection.active.line, active.line, 'active line');
   assert.equal(editor.selection.active.character, active.character, 'active character');
 }
+
+/**
+ * Untitled scratch documents report `isDirty === true` from creation, so the
+ * matrix's non-edit invariant is text equality, not VS Code's dirty flag.
+ * File-backed fixtures additionally stay non-dirty.
+ */
+export function assertTextUnchanged(
+  editor: vscode.TextEditor,
+  original: string
+): void {
+  assert.equal(editor.document.getText(), original, 'document text changed');
+  if (editor.document.uri.scheme === 'file') {
+    assert.equal(editor.document.isDirty, false, 'file-backed document became dirty');
+  }
+}
+
+/** Re-activate a matrix editor after `backToOrigin` may have focused another. */
+export async function refocusEditor(editor: vscode.TextEditor): Promise<void> {
+  if (vscode.window.activeTextEditor !== editor) {
+    await vscode.window.showTextDocument(editor.document, {
+      preview: false,
+      preserveFocus: false,
+    });
+  }
+  await tick(30);
+  await settleSelection(editor);
+}

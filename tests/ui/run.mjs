@@ -29,6 +29,11 @@ const screenshotNames = [
   '03-after-jump.png',
   '04-korean.png',
   '05-korean-jump.png',
+  '06-selection.png',
+  '07-symbols.png',
+  '08-line-hints.png',
+  '09-word-hints.png',
+  '10-origin.png',
 ];
 
 if (!process.env.DISPLAY) {
@@ -260,6 +265,70 @@ async function runCdpScenario(page) {
   } else {
     console.log('[ui] korean injection unavailable (skipped)');
   }
+
+  // Selection mode (Alt+S).
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  await page.keyboard.press('Alt+s');
+  await sleep(500);
+  await page.keyboard.type('fla', { delay: 120 });
+  status = await waitForStatusBar(page, 'fla', 8_000);
+  if (!status.includes('fla')) {
+    throw new Error(`status bar does not show selection-mode flash: ${JSON.stringify(status)}`);
+  }
+  // Jump with the first label to show the anchor→target selection.
+  await page.keyboard.press('a');
+  status = await waitForStatusBar(page, 'FLASH', 8_000);
+  if (!status.includes('FLASH')) {
+    throw new Error(`selection-mode jump did not finish: ${JSON.stringify(status)}`);
+  }
+  await capture(page, '06-selection.png', shots);
+  await sleep(300);
+
+  // Symbol mode (Alt+T). Labels are uppercase; Escape leaves the mode.
+  await page.keyboard.press('Alt+t');
+  status = await waitForStatusBar(page, 'sym:', 12_000);
+  if (!status.includes('sym:')) {
+    throw new Error(`status bar does not show symbol flash: ${JSON.stringify(status)}`);
+  }
+  await capture(page, '07-symbols.png', shots);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+
+  // Line hints (Alt+L).
+  await page.keyboard.press('Alt+l');
+  status = await waitForStatusBar(page, 'line:', 8_000);
+  if (!status.includes('line:')) {
+    throw new Error(`status bar does not show line hints: ${JSON.stringify(status)}`);
+  }
+  await capture(page, '08-line-hints.png', shots);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+
+  // Word hints (Alt+W).
+  await page.keyboard.press('Alt+w');
+  status = await waitForStatusBar(page, 'word:', 8_000);
+  if (!status.includes('word:')) {
+    throw new Error(`status bar does not show word hints: ${JSON.stringify(status)}`);
+  }
+  await capture(page, '09-word-hints.png', shots);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+
+  // Origin return: flash -> jump -> Alt+Backspace.
+  await page.keyboard.press('Alt+f');
+  await waitForStatusBar(page, 's: … · 0', 8_000);
+  await page.keyboard.type('fla', { delay: 120 });
+  await waitForStatusBar(page, 'fla', 8_000);
+  await page.keyboard.press('a');
+  await waitForStatusBar(page, 'FLASH', 8_000);
+  await page.keyboard.press('Alt+Backspace');
+  await sleep(500);
+  status = await statusBarText(page);
+  if (!status.includes('FLASH')) {
+    throw new Error(`status bar is not FLASH after origin return: ${JSON.stringify(status)}`);
+  }
+  await capture(page, '10-origin.png', shots);
 
   return shots;
 }
