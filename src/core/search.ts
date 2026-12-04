@@ -1,26 +1,82 @@
 import type { ExactOptions, SearchHit, TextLine } from '../shared';
 
 /**
- * FROZEN signatures. The implementation is owned by the "core" work item
- * (SPEC-core.md); this stub exists only so the extension work item compiles.
+ * Exact substring search, smart case by default.
+ *
+ * Case-insensitive matching folds Latin letters only; other scripts compare
+ * exactly. Folding is per code point and preserves UTF-16 length, so offsets
+ * into the folded string are valid offsets into the original line.
  */
+
+const LATIN = /\p{Script=Latin}/u;
 
 /**
  * Smart-case rule shared by every search mode.
  * Case-sensitive iff `smartCase` is on and the query contains an uppercase
  * Latin letter. Non-Latin characters never trigger case sensitivity.
  */
-export function isCaseSensitiveQuery(_query: string, _smartCase: boolean): boolean {
-  throw new Error('not implemented (core work item)');
+export function isCaseSensitiveQuery(query: string, smartCase: boolean): boolean {
+  if (!smartCase) return false;
+  for (const character of query) {
+    if (
+      LATIN.test(character) &&
+      character === character.toUpperCase() &&
+      character !== character.toLowerCase()
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Fold Latin letters to lower case without changing the UTF-16 length of the
+ * string. Code points whose lower-case form changes length (e.g. "İ") are kept
+ * as-is so folded offsets stay aligned with the original text.
+ */
+function foldLatin(text: string): string {
+  let folded = '';
+  for (const character of text) {
+    if (!LATIN.test(character)) {
+      folded += character;
+      continue;
+    }
+    const lower = character.toLowerCase();
+    folded += lower.length === character.length ? lower : character;
+  }
+  return folded;
 }
 
 /** Exact substring search per line (never across lines), smart case by default. */
 export function findExactMatches(
-  _lines: readonly TextLine[],
-  _query: string,
-  _options?: ExactOptions
+  lines: readonly TextLine[],
+  query: string,
+  options?: ExactOptions
 ): SearchHit[] {
-  throw new Error('not implemented (core work item)');
+  if (query.length === 0) return [];
+
+  const caseSensitive = options?.caseSensitive ?? isCaseSensitiveQuery(query, true);
+  const needle = caseSensitive ? query : foldLatin(query);
+  if (needle.length === 0) return [];
+
+  const hits: SearchHit[] = [];
+  for (const line of lines) {
+    const haystack = caseSensitive ? line.text : foldLatin(line.text);
+    let from = 0;
+    for (;;) {
+      const at = haystack.indexOf(needle, from);
+      if (at < 0) break;
+      const end = at + needle.length;
+      hits.push({
+        line: line.line,
+        start: at,
+        end,
+        text: line.text.slice(at, end),
+      });
+      from = end;
+    }
+  }
+  return hits;
 }
 
 /**
@@ -28,9 +84,23 @@ export function findExactMatches(
  * from extending the current flash query (flash.nvim rule).
  */
 export function continuationChars(
-  _lines: readonly TextLine[],
-  _hits: readonly SearchHit[],
-  _options?: ExactOptions
+  lines: readonly TextLine[],
+  hits: readonly SearchHit[],
+  options?: ExactOptions
 ): Set<string> {
-  throw new Error('not implemented (core work item)');
+  const continuations = new Set<string>();
+  if (hits.length === 0) return continuations;
+
+  const caseSensitive = options?.caseSensitive ?? false;
+  const textByLine = new Map<number, string>();
+  for (const line of lines) textByLine.set(line.line, line.text);
+
+  for (const hit of hits) {
+    const text = textByLine.get(hit.line);
+    if (text === undefined) continue;
+    const continuation = text[hit.end];
+    if (continuation === undefined) continue;
+    continuations.add(caseSensitive ? continuation : foldLatin(continuation));
+  }
+  return continuations;
 }
