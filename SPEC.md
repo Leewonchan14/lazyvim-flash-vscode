@@ -6,7 +6,7 @@ describe the implemented surface.
 
 ## Entry / exit
 
-- `Alt+S` starts `lazyvimFlash.flash`. The keybinding fires for
+- `Alt+F` starts `lazyvimFlash.flash`. The keybinding fires for
   `editorTextFocus || editorFocus || webviewFocus`, so custom editors and
   webviews reach the command too.
 - On entry the controller resolves an editor across **all text surfaces**
@@ -86,7 +86,7 @@ primary selection's anchor and active position without editing.
 
 ## Status / debug
 
-- Idle: `$(zap) FLASH`; clicking it starts flash. Tooltip mentions `Alt+S`.
+- Idle: `$(zap) FLASH`; clicking it starts flash. Tooltip mentions `Alt+F`.
 - Flashing: `$(zap) s: ${query || '…'} · ${hits.length}`.
 - Cursor style is never changed.
 - `lazyvimFlash._debugState` returns

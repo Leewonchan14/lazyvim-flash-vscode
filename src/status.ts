@@ -27,7 +27,7 @@ export class StatusBar implements vscode.Disposable {
   constructor() {
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.item.command = 'lazyvimFlash.flash';
-    this.item.tooltip = 'LazyVim Flash — Alt+S to flash';
+    this.item.tooltip = 'LazyVim Flash — Alt+F to flash';
     this.item.text = formatStatus('off', null);
   }
 

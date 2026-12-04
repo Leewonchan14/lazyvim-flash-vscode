@@ -213,7 +213,7 @@ async function runCdpScenario(page) {
     throw new Error(`status bar does not contain FLASH while idle: ${JSON.stringify(status)}`);
   }
 
-  await page.keyboard.press('Alt+s');
+  await page.keyboard.press('Alt+f');
   status = await waitForStatusBar(page, 's: … · 0');
   if (!status.includes('s: … · 0')) {
     throw new Error(`status bar is not the empty flash state: ${JSON.stringify(status)}`);
@@ -240,7 +240,7 @@ async function runCdpScenario(page) {
   // Korean evidence: reopen flash and inject a composed Korean query. If the
   // CDP injection does not reach the `type` command, skip (the integration
   // test covers the Korean query path deterministically).
-  await page.keyboard.press('Alt+s');
+  await page.keyboard.press('Alt+f');
   status = await waitForStatusBar(page, 's: … · 0');
   await page.keyboard.insertText('한글');
   status = await waitForStatusBar(page, '한글', 5_000);
@@ -290,7 +290,7 @@ async function runFallbackScenario() {
   }
 
   const env = { ...process.env, DISPLAY: display };
-  await runCommand('xdotool', ['key', 'alt+s'], { env });
+  await runCommand('xdotool', ['key', 'alt+f'], { env });
   await sleep(800);
   await runCommand('xdotool', ['type', '--delay', '150', 'fla'], { env });
   await sleep(800);

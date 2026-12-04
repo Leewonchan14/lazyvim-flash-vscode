@@ -19,6 +19,18 @@ export async function tick(ms = 30): Promise<void> {
   await delay(ms);
 }
 
+/** Poll until VS Code reports `editor` as the active text editor. */
+export async function waitForActiveEditor(
+  editor: vscode.TextEditor,
+  timeoutMs = 2500
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (vscode.window.activeTextEditor === editor) return;
+    await delay(20);
+  }
+}
+
 /**
  * Poll until `editor.selections` stops changing across consecutive polls.
  * The extension host's cached selection view can lag behind direct writes.

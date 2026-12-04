@@ -21,7 +21,7 @@ on.
 
 | Key | Command | When |
 | --- | --- | --- |
-| `alt+s` | `lazyvimFlash.flash` | `editorTextFocus \|\| editorFocus \|\| webviewFocus` |
+| `alt+f` | `lazyvimFlash.flash` | `editorTextFocus \|\| editorFocus \|\| webviewFocus` |
 | `alt+o` | `lazyvimFlash.swapSelectionEnds` | `editorTextFocus && editorHasSelection` |
 | `escape` | `lazyvimFlash.escape` | `lazyvimFlash.flashActive` |
 | `backspace` | `lazyvimFlash.backspace` | `lazyvimFlash.flashActive` |
@@ -89,7 +89,7 @@ no char-hint type and no second badge path.
 
 ## Status (`src/status.ts`)
 
-- Idle: `$(zap) FLASH`, command `lazyvimFlash.flash`, tooltip mentions `Alt+S`.
+- Idle: `$(zap) FLASH`, command `lazyvimFlash.flash`, tooltip mentions `Alt+F`.
 - Flash: `$(zap) s: ${query || '…'} · ${hits.length}`.
 - No editor: transient `flash: 이 화면에서는 텍스트 편집기를 찾을 수 없습니다`
   (2 s).

@@ -35,7 +35,7 @@ Runs in a real extension host under xvfb. Twenty-four scenarios
 (3 smoke + 21 feature):
 
 1. Activation + idle status `FLASH`.
-2. Flash command (Alt+S path) → phase flash, empty query, no hits, status
+2. Flash command (Alt+F path) → phase flash, empty query, no hits, status
    `s: … · 0`.
 3. Fixture query `flash` → 6 hits, labels `a s d f g h`.
 4. Query `fla` → 7 hits; first label jumps, phase off, no decorations.
@@ -73,7 +73,7 @@ Runs in a real extension host under xvfb. Twenty-four scenarios
 
 - Launch fixture; wait for the idle status `FLASH`; screenshot
   `01-launch.png`.
-- Press `Alt+S`, type `fla`; screenshot `02-flash-labels.png`; assert status
+- Press `Alt+F`, type `fla`; screenshot `02-flash-labels.png`; assert status
   contains `fla`.
 - Press `a` (first label for `fla`); screenshot `03-after-jump.png`; assert
   status returns to `FLASH`.

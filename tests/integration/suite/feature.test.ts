@@ -83,7 +83,7 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
-  it('flash command (Alt+S entry) starts empty with no hits', async () => {
+  it('flash command (Alt+F entry) starts empty with no hits', async () => {
     const editor = await freshFixture();
     const originalText = editor.document.getText();
 
