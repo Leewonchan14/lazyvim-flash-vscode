@@ -15,6 +15,8 @@ export interface TextLine {
 
 /** A single search result inside one line. */
 export interface SearchHit {
+  /** Surface index: 0 is the captured/primary editor. */
+  surface?: number;
   /** 0-based absolute document line. */
   line: number;
   /** Inclusive start offset in the line text. */

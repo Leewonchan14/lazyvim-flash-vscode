@@ -24,6 +24,7 @@ export interface SymbolHitLike {
   name: string;
   line: number;
   start: number;
+  endLine: number;
   end: number;
 }
 
