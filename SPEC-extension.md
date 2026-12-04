@@ -114,11 +114,28 @@ The item is hidden entirely when `lazyvimFlash.showStatusBar` is false.
   - `lazyvimFlash.autoExitNavOnUnmappedKey` true (default) ⇒ end the layer
     (restore cursor style, phase off) and let the character be typed.
   - false ⇒ consume it (do nothing).
-- Multi-character `type` text (IME commit / paste reasons): if flash is open,
+- **Multi-character `type` text (IME commit / paste reasons): if flash is open,
   append as-is to the query. In the nav layer, treat as an unmapped key with
   auto-exit semantics (never swallow composed text silently).
 - If the setting `lazyvimFlash.autoExitNavOnUnmappedKey` is off, `Escape`
   still exits via the escape binding.
+
+### Fuzzy label/query disambiguation (required)
+
+Exact mode keeps flash.nvim semantics: labels never use continuation
+characters, so a label press always jumps. Fuzzy mode cannot guarantee that
+(an extension can skip characters), so it must disambiguate dynamically:
+
+> When a single printable character is typed in **fuzzy** mode and it matches
+> an assigned label, first compute the hits for `query + char` on the same
+> visible lines with the same smart case. If that candidate query has at least
+> one hit, **append the character** to the query and recompute (do not jump).
+> Only when the extended query has zero hits is the character treated as a
+> label press (jump, or add cursor for Shift+label).
+
+This keeps fuzzy queries typeable character-by-character (e.g. `f` → `l` →
+`s` → `h`) while still allowing terminal label jumps. Exact and char modes do
+not need this check.
 
 ### Motions
 

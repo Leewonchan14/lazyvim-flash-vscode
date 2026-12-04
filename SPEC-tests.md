@@ -101,21 +101,25 @@ at the end (undo the auto-exit test at the end of that test).
    contains `한글`; jump to first label lands on line 6 at the computed
    offset.
 9. **fuzzy**: flash fuzzy (`lazyvimFlash.flashFuzzy` command) then type
-   `flsh` → hits `6`, `hits[0]` `(0,3)-(0,8)` `flash`; type `fxr` after
-   clearing? (open a fresh flash) → hits contain a window whose text starts
-   `fixtur` (the `fixture` word). Also fuzzy `FS` → 0 hits (smartcase).
-10. **char flash f**: nav on, type `f` then `x` → charTarget `x`, hits `3`,
-    `text === 'x'`; press first label → cursor line/char equal to the first
-    `x` in `fixture`; phase `nav`.
+   `flsh` **one character at a time** (`f`,`l`,`s`,`h`) → query `flsh`, hits
+   `8` (six `flash` windows score 5 first, then two cross-word windows score
+   14: `fixture: flash` and `function flash`), `hits[0]` `(0,3)-(0,8)`
+   `flash`; then a fresh fuzzy flash with `fxr` → a window whose text starts
+   `fixtur`. Also fuzzy `FS` → 0 hits (smartcase).
+10. **char flash f**: nav on, type `f` then `x` → charTarget `x`, hits `4`
+    (one in `fixture`, three on the `// extra: box index` line: extra/box/
+    index), `text === 'x'`; press first label → cursor line/char equal to the
+    first `x` in `fixture`; phase `nav`.
 11. **char flash t**: `t` then `x`, jump first label → character is one
     before that `x`.
 12. **f char search is case-sensitive**: `f` then `F` → hits only uppercase
     `F`s (0 in the fixture) ⇒ phase stays flash with charTarget `F`, hits `[]`;
     Esc.
 13. **`;` repeat**: do test 10, then press `;` → flash opens again with
-    charTarget `x` and 3 hits; Esc.
-14. **`*` word flash**: put cursor inside `flash` on line 1 (`flashMessage`),
-    press `*` → phase flash, query `flash`, hits `6`; Esc.
+    charTarget `x`; because `;` searches forward from the new cursor, hits are
+    `3` (the first `x` is at the cursor and excluded); Esc.
+14. **`*` word flash**: nav on, put cursor inside the standalone quoted
+    `flash` on line 1, press `*` → phase flash, query `flash`, hits `6`; Esc.
 15. **`o` swap (visual)**: nav on, `v` (phase visual), then `o` → primary
     selection anchor/active swapped (assert both positions); `Esc` → nav.
 16. **V linewise**: cursor line 1 col 3; `V` → selection covers full line 1

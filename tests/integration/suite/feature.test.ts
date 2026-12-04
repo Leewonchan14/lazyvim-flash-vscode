@@ -68,7 +68,11 @@ describe('feature', () => {
 
     await enterNav(editor);
     await press(editor, 's');
-    await typeText(editor, 'flash');
+    await press(editor, 'f');
+    await press(editor, 'l');
+    await press(editor, 'a');
+    await press(editor, 's');
+    await press(editor, 'h');
 
     const state = await debugState();
     assert.equal(state.phase, 'flash');
@@ -227,12 +231,15 @@ describe('feature', () => {
     const originalText = editor.document.getText();
 
     await exec('lazyvimFlash.flashFuzzy');
-    await typeText(editor, 'flsh');
+    await press(editor, 'f');
+    await press(editor, 'l');
+    await press(editor, 's');
+    await press(editor, 'h');
     let state = await debugState();
     assert.equal(state.phase, 'flash');
     assert.equal(state.searchMode, 'fuzzy');
     assert.equal(state.query, 'flsh');
-    assert.equal(state.hits.length, 6);
+    assert.equal(state.hits.length, 8);
     assert.equal(state.hits[0].line, 0);
     assert.equal(state.hits[0].start, 3);
     assert.equal(state.hits[0].end, 8);
@@ -277,7 +284,7 @@ describe('feature', () => {
     assert.equal(state.phase, 'flash');
     assert.equal(state.charTarget, 'x');
     // Frozen fixture has four `x` characters: one in `fixture` and three on
-    // the `// extra: box index` line (the SPEC-tests count of 3 is stale).
+    // the `// extra: box index` line.
     assert.equal(state.hits.length, 4);
     for (const hit of state.hits) {
       assert.equal(hit.text, 'x');
@@ -357,7 +364,9 @@ describe('feature', () => {
     assert.equal(repeated.phase, 'flash');
     assert.equal(repeated.searchMode, 'char');
     assert.equal(repeated.charTarget, 'x');
-    assert.equal(repeated.hits.length, 4);
+    // `;` searches forward from the jumped cursor, so the first `x` (at the
+    // cursor) is excluded and only the remaining three are labeled.
+    assert.equal(repeated.hits.length, 3);
 
     await escape();
     await ensureOff(editor);
@@ -377,6 +386,7 @@ describe('feature', () => {
     assert.ok(quotedFlash >= 0, 'fixture line 1 must contain the quoted word flash');
     setCursor(editor, 1, quotedFlash + 2);
     await tick();
+    await enterNav(editor);
 
     await press(editor, '*');
     const state = await debugState();

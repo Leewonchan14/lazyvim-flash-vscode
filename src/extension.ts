@@ -1,8 +1,11 @@
 import * as vscode from 'vscode';
 import { readConfig } from './config';
 import { DecorationManager, ZERO_DECORATION_COUNTS, type DecorationCounts } from './decorations';
+import { findFuzzyMatches } from './core/fuzzy';
+import { isCaseSensitiveQuery } from './core/search';
 import {
   charLandingPosition,
+  collectVisibleLines,
   computeFlashHits,
   wordUnderCursor,
   type CharKind,
@@ -21,6 +24,12 @@ import {
 import { parseNavKey, type NavAction, type MotionKey } from './nav';
 import { formatFlashPrompt, formatStatus, StatusBar } from './status';
 import type { DebugState, LabeledHit, Phase, SearchMode } from './shared';
+
+/** A single printable character (no control/format/line-separator code points). */
+function isPrintableCharacter(text: string): boolean {
+  if (text.length === 0) return false;
+  return !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text);
+}
 
 function invertCharKind(kind: CharKind): CharKind {
   switch (kind) {
@@ -491,6 +500,17 @@ class Controller implements vscode.Disposable {
       (hit) => hit.label.toLowerCase() === character.toLowerCase()
     );
     if (labeled) {
+      // Fuzzy mode: a label character may also be the next query character.
+      // Prefer extending the query while the candidate still matches.
+      if (
+        session.mode === 'fuzzy' &&
+        isPrintableCharacter(character) &&
+        this.fuzzyCandidateHasHits(editor, session, character)
+      ) {
+        session.query += character;
+        this.recompute(editor);
+        return;
+      }
       const uppercase = character !== character.toLowerCase();
       if (uppercase) this.addCursor(labeled);
       else this.jumpTo(labeled);
@@ -500,6 +520,18 @@ class Controller implements vscode.Disposable {
     if (session.mode === 'char') return;
     session.query += character;
     this.recompute(editor);
+  }
+
+  /** True when `query + character` still has at least one fuzzy hit. */
+  private fuzzyCandidateHasHits(
+    editor: vscode.TextEditor,
+    session: FlashSession,
+    character: string
+  ): boolean {
+    const query = session.query + character;
+    if (query.length === 0) return false;
+    const caseSensitive = isCaseSensitiveQuery(query, readConfig().smartCase);
+    return findFuzzyMatches(collectVisibleLines(editor), query, { caseSensitive }).length > 0;
   }
 
   private jumpTo(hit: LabeledHit): void {

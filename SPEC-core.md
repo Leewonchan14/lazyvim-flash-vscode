@@ -25,8 +25,8 @@ No `vscode` import, no Node import in `src/core` (tests may use anything).
 - `caseSensitive` resolved once: `options.caseSensitive ?? isCaseSensitiveQuery(query, true)`.
 - Filtering: case-insensitive matches fold **Latin letters only**; other
   scripts compare exactly. This is the Chrome extension's `foldLatin`.
-- Non-overlapping matches per line, scanning left→right (`"aaa"` + `"aa"` →
-  hits at 0 and 2).
+- Non-overlapping matches per line, scanning left→right (`"aaaa"` + `"aa"` →
+  hits at 0 and 2; `"aaa"` + `"aa"` → one hit at 0).
 - Never crosses a line boundary.
 - `start`/`end` are UTF-16 offsets into `line.text`, `text = slice(start,end)`.
 - Preserve input line order; within a line, ascending `start`.

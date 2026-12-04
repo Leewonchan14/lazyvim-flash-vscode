@@ -116,6 +116,11 @@ export async function enterNav(_editor: vscode.TextEditor): Promise<DebugState> 
 /** Fresh fixture editor with the navigation layer off. */
 export async function freshFixture(): Promise<vscode.TextEditor> {
   const editor = await openFixture();
+  if (editor.document.isDirty) {
+    await exec('workbench.action.files.revert');
+    await tick();
+  }
+  assert.equal(editor.document.isDirty, false, 'fixture document is still dirty after revert');
   await ensureOff(editor);
   return editor;
 }
