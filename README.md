@@ -28,15 +28,15 @@
 VSIX로 설치합니다.
 
 ```sh
-code --install-extension lazyvim-flash-vscode-0.4.1.vsix
+code --install-extension lazyvim-flash-vscode-0.5.0.vsix
 ```
 
 또는 VS Code에서 **확장 → `...` → VSIX에서 설치**를 선택합니다.
 
 ## 사용
 
-1. 편집기에서 `Alt+F` — 상태 표시줄이 `$(zap) FLASH`에서 `$(zap) s: … · 0`으로 바뀝니다.
-2. 검색어 입력 (예: `fla`) — 보이는 매치에 라벨이 붙고 상태 표시줄에 `s: fla · 7`이 표시됩니다.
+1. 편집기에서 `Alt+F` — 상태 표시줄이 `$(zap) FLASH`에서 `$(zap) FLASH … · 0`으로 바뀝니다.
+2. 검색어 입력 (예: `fla`) — 보이는 매치에 라벨이 붙고 상태 표시줄에 `FLASH “fla” · 7`이 표시됩니다.
 3. 라벨 키 입력 → 해당 매치로 점프합니다. `Enter`는 가장 가까운 매치, `Esc`는 취소.
 4. `Shift`+라벨 → 해당 매치에 커서를 추가합니다. flash는 계속 열려 있습니다.
 5. `Alt+Backspace` → 마지막 점프 전 위치로 돌아갑니다.
@@ -71,6 +71,8 @@ code --install-extension lazyvim-flash-vscode-0.4.1.vsix
 | `lazyvimFlash.multiWindow` | `true` | 일반 텍스트 탭에서 보이는 모든 분할 편집기에 전역 라벨 표시 |
 | `lazyvimFlash.labelReuse` | `true` | 검색어가 길어질 때 살아남은 위치의 이전 라벨 유지 |
 | `lazyvimFlash.labelPlacement` | `before` | 라벨 배지를 매치 시작 앞(`before`) 또는 끝 뒤(`after`)에 표시 |
+
+프롬프트 색은 `workbench.colorCustomizations`의 `lazyvimFlash.statusBackground`/`statusForeground`로 바꿀 수 있고, 상태 표시줄은 테마의 warning 색을 따릅니다.
 
 ## 테스트
 

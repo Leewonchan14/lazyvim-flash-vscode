@@ -51,14 +51,14 @@ export class DecorationManager implements vscode.Disposable {
     });
     this.labelBeforeType = vscode.window.createTextEditorDecorationType(LABEL_STYLE);
     this.labelAfterType = vscode.window.createTextEditorDecorationType(LABEL_AFTER_STYLE);
-    this.promptType = vscode.window.createTextEditorDecorationType({
-      after: {
-        color: '#ffb26b',
-        backgroundColor: 'rgba(28, 28, 28, 0.92)',
-        border: '1px solid rgba(255, 158, 46, 0.45)',
-        margin: '0 0 0 0.4ch',
-      },
-    });
+    const promptAfter: vscode.ThemableDecorationAttachmentRenderOptions = {
+      color: new vscode.ThemeColor('lazyvimFlash.statusForeground'),
+      backgroundColor: new vscode.ThemeColor('lazyvimFlash.statusBackground'),
+      fontWeight: 'bold',
+      margin: '0 0 0 0.8ch',
+      border: '1px solid rgba(0, 0, 0, 0.25)',
+    };
+    this.promptType = vscode.window.createTextEditorDecorationType({ after: promptAfter });
   }
 
   /**
@@ -101,7 +101,7 @@ export class DecorationManager implements vscode.Disposable {
       const promptCharacter = lineText.length;
       promptOptions.push({
         range: new vscode.Range(activeLine, promptCharacter, activeLine, promptCharacter),
-        renderOptions: { after: { contentText: promptText } },
+        renderOptions: { after: { contentText: ` ${promptText} ` } },
       });
     }
 

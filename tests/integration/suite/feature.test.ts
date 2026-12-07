@@ -96,7 +96,7 @@ describe('feature', () => {
     assert.equal(state.query, '');
     assert.deepEqual(state.hits, []);
     assert.deepEqual(state.decorations, { match: 0, label: 0, prompt: 1 });
-    assert.match(state.statusText, /s: … · 0/);
+    assert.match(state.statusText, /FLASH … · 0/);
 
     await escape();
     assert.equal((await debugState()).phase, 'off');
@@ -130,7 +130,7 @@ describe('feature', () => {
       label: 6,
       prompt: 1,
     });
-    assert.match(state.statusText, /s: flash/);
+    assert.match(state.statusText, /FLASH “flash”/);
     assert.match(state.statusText, /· 6/);
 
     await escape();
@@ -668,7 +668,7 @@ describe('feature', () => {
     await typeText(editor, 'fla');
 
     let state = await debugState();
-    assert.equal(state.statusText, '$(zap) s: fla · 7');
+    assert.equal(state.statusText, '$(zap) FLASH “fla” · 7');
 
     await typeText(editor, state.hits[0].label);
 
@@ -715,7 +715,7 @@ describe('feature', () => {
     assert.equal(state.query, '');
     assert.deepEqual(state.hits, []);
     assert.deepEqual(state.decorations, { match: 0, label: 0, prompt: 1 });
-    assert.match(state.statusText, /s: … · 0/);
+    assert.match(state.statusText, /FLASH … · 0/);
 
     await escape();
     assert.equal((await debugState()).phase, 'off');

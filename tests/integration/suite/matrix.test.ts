@@ -711,14 +711,14 @@ async function symbolFlow(
     assertFlash(current, 'symbol');
     assert.equal(current.query, '');
     assert.ok(current.hits.length >= 3, 'fixture exposes symbols');
-    assert.ok(current.statusText.includes('sym'));
+    assert.ok(current.statusText.includes('SYM'));
 
     if (query.length > 0) {
       await typeQuery(editor, query);
       current = await state();
     }
     assert.equal(current.query, query);
-    assert.ok(current.statusText.includes('sym'));
+    assert.ok(current.statusText.includes('SYM'));
     const lowered = query.toLowerCase();
     for (const hit of current.hits) {
       assert.ok(hit.text.toLowerCase().includes(lowered), 'symbol filter is case-insensitive');
