@@ -3,6 +3,7 @@ import { readConfig, type FlashConfig } from './config';
 import { labelChars, labelDistance } from './core/labels';
 import { lineStartHits, wordStartHits } from './core/hints';
 import { findExactMatches, isCaseSensitiveQuery } from './core/search';
+import { findJamoHits } from './core/hangul';
 import {
   scopeHits,
   symbolHits,
@@ -704,6 +705,16 @@ class Controller implements vscode.Disposable {
     const hits = findExactMatches(lines, session.query, {
       caseSensitive: isCaseSensitiveQuery(session.query, config.smartCase),
     });
+    if (config.koreanJamo) {
+      // Exact matches win over jamo-prefix matches at the same position.
+      const seen = new Set(hits.map((hit) => `${hit.line}:${hit.start}`));
+      for (const hit of findJamoHits(lines, session.query)) {
+        const key = `${hit.line}:${hit.start}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        hits.push(hit);
+      }
+    }
     if (hits.length === 0) return;
 
     const columns = columnWidth(lines);

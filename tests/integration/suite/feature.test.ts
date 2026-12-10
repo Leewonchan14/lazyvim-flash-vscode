@@ -26,6 +26,7 @@ import {
   tick,
   typeText,
   waitForSelection,
+  waitForVisibleLine,
 } from './helpers';
 
 const ZERO_DECORATIONS = { match: 0, label: 0, prompt: 0 } as const;
@@ -927,6 +928,90 @@ describe('feature', () => {
     } finally {
       await config.update('koreanJamo', true, vscode.ConfigurationTarget.Global);
       await tick(60);
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('korean jamo query auto-scrolls to an off-screen syllable', async () => {
+    const lines: string[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      lines.push(index === 30 ? '한글 target' : `filler line ${index}`);
+    }
+    const content = `${lines.join('\n')}\n`;
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, 0);
+      await tick(60);
+      // This window renders all 40 lines, so zoom in until line 30 is outside
+      // the viewport: only auto-scroll can answer the query then.
+      for (
+        let step = 0;
+        step < 8 &&
+        editor.visibleRanges.some(
+          (range) => range.start.line <= 30 && range.end.line >= 30
+        );
+        step += 1
+      ) {
+        await exec('workbench.action.zoomIn');
+        await tick(200);
+      }
+      assert.equal(
+        editor.visibleRanges.some(
+          (range) => range.start.line <= 30 && range.end.line >= 30
+        ),
+        false,
+        'target line must start off-screen'
+      );
+      // Let the zoom layout settle before flash reads the visible ranges.
+      await tick(500);
+
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+
+      assert.ok(await waitForVisibleLine(editor, 30, 4000), 'jamo hit line not revealed');
+      const deadline = Date.now() + 4000;
+      let state = await debugState();
+      while (
+        Date.now() < deadline &&
+        !state.hits.some((hit) => hit.line === 30 && hit.start === 0 && hit.text === '한')
+      ) {
+        await tick(25);
+        state = await debugState();
+      }
+      assert.equal(state.query, 'gks');
+      assert.ok(
+        state.hits.some((hit) => hit.line === 30 && hit.start === 0 && hit.text === '한'),
+        'revealed line 30 must carry the 한 hit'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await exec('workbench.action.zoomReset');
+      await tick(60);
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('replacePreviousChar outside composition does not edit the document', async () => {
+    const content = '한글 값 밥 flash';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'fl');
+      let state = await debugState();
+      assert.equal(state.query, 'fl');
+
+      await exec('replacePreviousChar', { text: 'ZZZ', replaceCharCnt: 1 });
+      await tick();
+
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'fl', 'replacePreviousChar must not touch the query');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
       await escape();
       await closeActiveEditor();
     }
