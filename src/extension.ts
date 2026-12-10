@@ -164,6 +164,10 @@ class Controller implements vscode.Disposable {
   private originHistory: OriginEntry[] = [];
   /** Whole-document symbol candidates for the running symbol session. */
   private symbolCandidates: InternalHit[] = [];
+  /** IME composition state: `query = base + tail` while composing. */
+  private composing = false;
+  private compositionBase = '';
+  private compositionTail = '';
 
   constructor() {
     this.subscriptions.push(
@@ -180,10 +184,66 @@ class Controller implements vscode.Disposable {
   async handleType(args: { text: string } | undefined): Promise<unknown> {
     const text = args?.text ?? '';
     if (this.phase === 'flash') {
+      if (this.composing) {
+        const session = this.flash;
+        if (session && text.length > 0) {
+          this.compositionTail += text;
+          session.query = this.compositionBase + this.compositionTail;
+          this.recompute();
+        }
+        return undefined;
+      }
       await this.handleFlashText(text);
       return undefined;
     }
     return vscode.commands.executeCommand('default:type', args ?? { text });
+  }
+
+  async handleCompositionStart(): Promise<unknown> {
+    const session = this.flash;
+    if (this.phase === 'flash' && session) {
+      this.composing = true;
+      this.compositionBase = session.query;
+      this.compositionTail = '';
+      return undefined;
+    }
+    return vscode.commands.executeCommand('default:compositionStart');
+  }
+
+  async handleCompositionEnd(): Promise<unknown> {
+    const session = this.flash;
+    if (this.phase === 'flash' && session) {
+      if (!this.composing) return undefined;
+      session.query = this.compositionBase + this.compositionTail;
+      this.composing = false;
+      this.recompute();
+      return undefined;
+    }
+    return vscode.commands.executeCommand('default:compositionEnd');
+  }
+
+  async handleReplacePreviousChar(
+    args: { text?: string; replaceCharCnt?: number } | undefined
+  ): Promise<unknown> {
+    const session = this.flash;
+    if (this.phase === 'flash' && session) {
+      // Outside a composition this must not edit the document; while
+      // composing it rewrites the tail (VSCodeVim-style state machine).
+      if (!this.composing) return undefined;
+      const text = args?.text ?? '';
+      const count = Math.max(0, args?.replaceCharCnt ?? 0);
+      const remove = Math.min(count, this.compositionTail.length);
+      const kept =
+        remove > 0 ? this.compositionTail.slice(0, -remove) : this.compositionTail;
+      this.compositionTail = kept + text;
+      session.query = this.compositionBase + this.compositionTail;
+      this.recompute();
+      return undefined;
+    }
+    return vscode.commands.executeCommand(
+      'default:replacePreviousChar',
+      args ?? { text: '', replaceCharCnt: 0 }
+    );
   }
 
   startFlash(): void {
@@ -288,6 +348,18 @@ class Controller implements vscode.Disposable {
   backspace(): void {
     const session = this.flash;
     if (this.phase !== 'flash' || !session) return;
+    if (this.composing) {
+      if (this.compositionTail.length > 0) {
+        this.compositionTail = Array.from(this.compositionTail).slice(0, -1).join('');
+        session.query = this.compositionBase + this.compositionTail;
+        session.prefill = false;
+        this.recompute();
+        return;
+      }
+      this.composing = false;
+      this.compositionBase = '';
+      this.compositionTail = '';
+    }
     if (session.mode !== 'text' && session.mode !== 'symbol') return;
     // Removing the last UTF-16 unit is a no-op on an empty query: flash stays
     // alive. Honour JS `slice` semantics for surrogate pairs exactly.
@@ -370,6 +442,7 @@ class Controller implements vscode.Disposable {
     primary.editor.selections = [...unique.values()];
     this.phase = 'off';
     this.flash = null;
+    this.resetComposition();
     this.clearDecorations();
     this.syncUi();
   }
@@ -421,6 +494,7 @@ class Controller implements vscode.Disposable {
   dispose(): void {
     this.flash = null;
     this.phase = 'off';
+    this.resetComposition();
     this.clearDecorations();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.subscriptions.length = 0;
@@ -440,6 +514,7 @@ class Controller implements vscode.Disposable {
     anchor: vscode.Position | null,
     prefill: boolean
   ): FlashSession {
+    this.resetComposition();
     this.clearDecorations();
     const session: FlashSession = {
       mode,
@@ -553,6 +628,7 @@ class Controller implements vscode.Disposable {
       config.smartCase,
       session.entryCursor,
       config.labelCharset,
+      config.koreanJamo,
       previous
     );
 
@@ -851,6 +927,7 @@ class Controller implements vscode.Disposable {
 
     this.phase = 'off';
     this.flash = null;
+    this.resetComposition();
     this.clearDecorations();
 
     let editor = targetEditor;
@@ -916,7 +993,14 @@ class Controller implements vscode.Disposable {
     setTimeout(verify, 0);
   }
 
+  private resetComposition(): void {
+    this.composing = false;
+    this.compositionBase = '';
+    this.compositionTail = '';
+  }
+
   private cancelFlash(): void {
+    this.resetComposition();
     if (!this.flash) return;
     this.phase = 'off';
     this.flash = null;
@@ -1048,7 +1132,25 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.registerCommand('type', (args: { text: string }) => {
         if (activeController) return activeController.handleType(args);
         return vscode.commands.executeCommand('default:type', args);
-      })
+      }),
+      vscode.commands.registerCommand('compositionStart', () => {
+        if (activeController) return activeController.handleCompositionStart();
+        return vscode.commands.executeCommand('default:compositionStart');
+      }),
+      vscode.commands.registerCommand('compositionEnd', () => {
+        if (activeController) return activeController.handleCompositionEnd();
+        return vscode.commands.executeCommand('default:compositionEnd');
+      }),
+      vscode.commands.registerCommand(
+        'replacePreviousChar',
+        (args: { text?: string; replaceCharCnt?: number } | undefined) => {
+          if (activeController) return activeController.handleReplacePreviousChar(args);
+          return vscode.commands.executeCommand(
+            'default:replacePreviousChar',
+            args ?? { text: '', replaceCharCnt: 0 }
+          );
+        }
+      )
     );
   }
 }

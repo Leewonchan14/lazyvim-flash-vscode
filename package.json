@@ -196,6 +196,11 @@
           ],
           "default": "before",
           "description": "라벨 배지를 매치 시작 앞(before) 또는 매치 끝 뒤(after)에 표시합니다."
+        },
+        "lazyvimFlash.koreanJamo": {
+          "type": "boolean",
+          "default": true,
+          "description": "한글을 두벌식 키 스트림으로 정규화해 자모 접두마다 매치합니다. 예: g→ㅎ/하/한, gk→하, gks→한, gksrmf→한글. IME 조합 입력도 같은 키 스트림으로 처리합니다."
         }
       }
     },
