@@ -468,9 +468,16 @@ class Controller implements vscode.Disposable {
     }
 
     const selection = editor.selection;
+    // Column/block selection becomes one selection per line, so more than one
+    // selection means the primary range is not the whole user selection.
+    const multi = editor.selections.length > 1;
     let query = '';
     let prefill = false;
-    if (!selection.isEmpty && selection.start.line === selection.end.line) {
+    if (
+      !multi &&
+      !selection.isEmpty &&
+      selection.start.line === selection.end.line
+    ) {
       const selected = editor.document.getText(selection);
       if (isPrintableText(selected)) {
         query = selected;
@@ -478,10 +485,10 @@ class Controller implements vscode.Disposable {
       }
     }
     const anchor = selectionMode
-      ? selection.isEmpty
+      ? multi || selection.isEmpty
         ? selection.active
         : selection.anchor
-      : selection.isEmpty
+      : multi || selection.isEmpty
         ? null
         : selection.anchor;
 

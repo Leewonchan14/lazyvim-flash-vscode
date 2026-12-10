@@ -2131,3 +2131,119 @@ describe('matrix', () => {
     register('korean word hint enter', () => unicodeWordHintFlow('enter'));
   }
 });
+
+// ------------------------------------------------------------ block prefill
+
+describe('block prefill', () => {
+  it('block prefill two selections start empty with Alt+F', async () => {
+    const content = 'alpha one\nbravo two\ncharlie three\n';
+    await withScratch(content, async (editor) => {
+      const original = editor.document.getText();
+      editor.selections = [
+        new vscode.Selection(0, 0, 0, 5),
+        new vscode.Selection(1, 0, 1, 5),
+      ];
+      await settleSelection(editor);
+      await startFlash();
+
+      const current = await state();
+      assertFlash(current, 'text');
+      assert.equal(current.query, '', 'more than one selection must not prefill');
+      assert.deepEqual(current.hits, []);
+      assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 1 });
+
+      await escape();
+      assertOff(await state());
+      assertTextUnchanged(editor, original);
+    });
+  });
+
+  it('block prefill three-line block starts empty with Alt+F', async () => {
+    const content = 'aaaaaa\nbbbbbb\ncccccc\n';
+    await withScratch(content, async (editor) => {
+      const original = editor.document.getText();
+      editor.selections = [0, 1, 2].map(
+        (line) => new vscode.Selection(line, 2, line, 6)
+      );
+      await settleSelection(editor);
+      await startFlash();
+
+      let current = await state();
+      assertFlash(current, 'text');
+      assert.equal(current.query, '', 'a three-line block must not prefill');
+      assert.deepEqual(current.hits, []);
+
+      await typeQuery(editor, 'q');
+      current = await state();
+      assertFlash(current, 'text');
+      assert.equal(current.query, 'q', 'the first keystroke must extend the query');
+      assert.deepEqual(current.hits, []);
+
+      await escape();
+      assertOff(await state());
+      assertTextUnchanged(editor, original);
+    });
+  });
+
+  it('block prefill three-line block anchors Alt+S at the primary cursor', async () => {
+    const content = 'aaaaaa flash\nbbbbbb flash\ncccccc flash\n';
+    await withScratch(content, async (editor) => {
+      const original = editor.document.getText();
+      editor.selections = [0, 1, 2].map(
+        (line) => new vscode.Selection(line, 2, line, 6)
+      );
+      await settleSelection(editor);
+      const primaryActive = editor.selection.active;
+      await startFlash('lazyvimFlash.flashSelect');
+
+      let current = await state();
+      assertFlash(current, 'text');
+      assert.equal(current.query, '', 'a three-line block must not prefill');
+      assert.deepEqual(current.hits, []);
+
+      await typeQuery(editor, 'flash');
+      current = await state();
+      assert.equal(current.query, 'flash');
+
+      const target = current.hits[current.hits.length - 1];
+      assert.ok(target, 'three flash occurrences are labeled');
+      await pressLabel(editor, target.label);
+      assertOff(await state());
+      assert.ok(
+        await waitForSelection(editor, primaryActive, point(target.line, target.start)),
+        'selection-mode jump did not extend from the primary cursor'
+      );
+      assert.equal(editor.selections.length, 1);
+      assert.equal(editor.selection.anchor.line, primaryActive.line);
+      assert.equal(editor.selection.anchor.character, primaryActive.character);
+      assert.equal(editor.selection.active.line, target.line);
+      assert.equal(editor.selection.active.character, target.start);
+      assertTextUnchanged(editor, original);
+    });
+  });
+
+  it('block prefill single-line selection still prefills', () =>
+    prefillFlow(SHAPES[0], 'forward'));
+
+  it('block prefill multi-cursor empty selections start empty with Alt+F', async () => {
+    const content = 'flash one\nflash two\n';
+    await withScratch(content, async (editor) => {
+      const original = editor.document.getText();
+      editor.selections = [
+        new vscode.Selection(0, 0, 0, 0),
+        new vscode.Selection(1, 0, 1, 0),
+      ];
+      await settleSelection(editor);
+      await startFlash();
+
+      const current = await state();
+      assertFlash(current, 'text');
+      assert.equal(current.query, '', 'empty selections never prefill');
+      assert.deepEqual(current.hits, []);
+
+      await escape();
+      assertOff(await state());
+      assertTextUnchanged(editor, original);
+    });
+  });
+});
