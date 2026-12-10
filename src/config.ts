@@ -15,6 +15,8 @@ export interface FlashConfig {
   labelPlacement: LabelPlacement;
   /** Match Hangul through dubeolsik key streams (prefix matching). */
   koreanJamo: boolean;
+  /** Match Hangul through initial-consonant key streams. */
+  koreanChosung: boolean;
 }
 
 /**
@@ -57,5 +59,6 @@ export function readConfig(): FlashConfig {
       configuration.get<string>('labelPlacement', 'before')
     ),
     koreanJamo: configuration.get<boolean>('koreanJamo', true),
+    koreanChosung: configuration.get<boolean>('koreanChosung', true),
   };
 }

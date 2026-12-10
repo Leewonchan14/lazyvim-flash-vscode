@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { findJamoHits, jamoQuery } from '../../src/core/hangul.ts';
+import {
+  chosungQuery,
+  findChosungHits,
+  findJamoHits,
+  jamoQuery,
+} from '../../src/core/hangul.ts';
 import type { TextLine } from '../../src/shared.ts';
 
 function textLines(...texts: string[]): TextLine[] {
@@ -96,4 +101,70 @@ test('findJamoHits: raw Hangul queries normalize before matching', () => {
   assert.deepEqual(spans('한글'), [[0, 2]]);
   assert.deepEqual(spans('값'), [[3, 4]]);
   assert.deepEqual(spans('Flash'), []);
+});
+
+function chosungSpans(
+  query: string,
+  text = '한글 값 밥'
+): Array<[number, number]> {
+  return findChosungHits(textLines(text), query).map((hit) => [hit.start, hit.end]);
+}
+
+test('chosungQuery: syllables, compatibility jamo and the initial key set', () => {
+  const expected: Array<[string, string]> = [
+    ['한', 'g'],
+    ['글', 'r'],
+    ['한글', 'gr'],
+    ['한국어', 'grd'],
+    ['값', 'r'],
+    ['밥', 'q'],
+    ['까', 'R'],
+    ['ㅎㄱ', 'gr'],
+    ['ㄳ', 'rt'],
+    ['gr', 'gr'],
+    ['rr', 'rr'],
+    ['rt', 'rt'],
+    ['q', 'q'],
+  ];
+  for (const [query, keys] of expected) {
+    assert.equal(chosungQuery(query), keys, query);
+  }
+
+  assert.equal(chosungQuery('gks'), null, 'k is a medial-vowel key');
+  assert.equal(chosungQuery('flash'), null, 'l is a medial-vowel key');
+  assert.equal(chosungQuery('한 a'), null, 'space disables the chosung path');
+  assert.equal(chosungQuery('A'), null, 'raw uppercase stays reserved');
+  assert.equal(chosungQuery('R'), null, 'raw uppercase key label stays reserved');
+  assert.equal(chosungQuery('ㅏ'), null, 'compatibility vowel is not a chosung');
+  assert.equal(chosungQuery(''), null);
+});
+
+test('findChosungHits: initial prefix matches at syllable starts', () => {
+  assert.deepEqual(chosungSpans('g'), [[0, 1]]);
+  assert.deepEqual(chosungSpans('gr'), [[0, 2]]);
+  assert.deepEqual(chosungSpans('r'), [[1, 2], [3, 4]]);
+  assert.deepEqual(chosungSpans('q'), [[5, 6]]);
+  assert.deepEqual(chosungSpans('gk'), []);
+  assert.deepEqual(chosungSpans('gz'), []);
+  assert.deepEqual(chosungSpans('grd'), []);
+});
+
+test('findChosungHits: next initial key extends the run', () => {
+  const nextKey = (text: string, query: string): string | undefined =>
+    findChosungHits(textLines(text), query)[0]?.nextKey;
+
+  assert.equal(nextKey('한글', 'g'), 'r');
+  assert.equal(nextKey('한글', 'gr'), undefined);
+  assert.equal(nextKey('한글자', 'gr'), 'w');
+});
+
+test('findChosungHits: UTF-16 offsets and Latin run boundaries', () => {
+  const rocket = findChosungHits(textLines('🚀한글'), 'gr');
+  assert.equal(rocket.length, 1);
+  assert.equal(rocket[0].start, 2);
+  assert.equal(rocket[0].end, 4);
+  assert.equal(rocket[0].text, '한글');
+
+  assert.deepEqual(chosungSpans('g', '한a글'), [[0, 1]]);
+  assert.deepEqual(chosungSpans('gr', '한a글'), []);
 });

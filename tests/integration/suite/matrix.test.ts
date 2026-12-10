@@ -14,7 +14,7 @@
  *
  *   text       7 shapes × 8 counts × 3 cursors = 168
  *               + 7 shapes × 2 selection directions = 14        -> 182
- *   selection  prefill 14 + 4 + 3 + 3 + mode 21 + 14
+ *   selection  entry 14 + 4 + 3 + 3 + mode 21 + 14
  *              + origin 7 + 4 + 3 + 2 + 2 + 2                 ->  79
  *   hints      line 32 + word 32                              ->  64
  *   symbols    symbol 40 + scope 20                            ->  60
@@ -195,7 +195,13 @@ async function textSelectionFlow(shape: QueryShape, direction: Direction): Promi
     await startFlash();
     let current = await state();
     assertFlash(current, 'text');
-    assert.equal(current.query, shape.token);
+    assert.equal(current.query, '');
+    assert.deepEqual(current.hits, []);
+
+    await typeQuery(editor, shape.query);
+    current = await state();
+    assertFlash(current, 'text');
+    assert.equal(current.query, shape.query);
     assert.equal(current.hits.length, 3);
     assert.equal(current.decorations.prompt, 1);
 
@@ -221,7 +227,7 @@ async function textSelectionFlow(shape: QueryShape, direction: Direction): Promi
 
 // ------------------------------------------------------- selection / origin
 
-async function prefillFlow(shape: QueryShape, direction: Direction): Promise<void> {
+async function selectionEntryFlow(shape: QueryShape, direction: Direction): Promise<void> {
   const content = occurrenceDoc(shape.token, 3);
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
@@ -231,41 +237,27 @@ async function prefillFlow(shape: QueryShape, direction: Direction): Promise<voi
     await selectRange(editor, anchor.line, anchor.character, active.line, active.character);
 
     await startFlash();
-    let current = await state();
+    const current = await state();
     assertFlash(current, 'text');
-    assert.equal(current.query, shape.token, 'selection prefilled the query');
-    assert.equal(current.hits.length, 3);
-    assertHitSet(current, findOccurrences(content, shape.token));
-    assert.equal(current.decorations.prompt, 1);
+    assert.equal(current.query, '', 'a single-line selection must start empty');
+    assert.deepEqual(current.hits, []);
+    assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 1 });
 
-    const target = current.hits[0];
-    await pressLabel(editor, target.label);
-    current = await state();
-    assertOff(current);
-    assert.ok(
-      await waitForSelection(
-        editor,
-        { line: anchor.line, character: anchor.character },
-        { line: target.line, character: target.start }
-      ),
-      'prefill jump did not settle'
-    );
-    assert.equal(editor.selection.anchor.line, anchor.line);
-    assert.equal(editor.selection.anchor.character, anchor.character);
-    assert.equal(editor.selection.active.line, target.line);
-    assert.equal(editor.selection.active.character, target.start);
+    await escape();
+    assertOff(await state());
+    assertSelectionEnds(editor, anchor, active);
     assertTextUnchanged(editor, original);
   });
 }
 
-async function multiLinePrefillFlow(content: string): Promise<void> {
+async function multiLineSelectionFlow(content: string): Promise<void> {
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await selectRange(editor, 0, 0, 1, 0);
     await startFlash();
     let current = await state();
     assertFlash(current, 'text');
-    assert.equal(current.query, '', 'multi-line selection must not prefill');
+    assert.equal(current.query, '', 'multi-line selection must start empty');
     assert.deepEqual(current.hits, []);
     assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 1 });
 
@@ -277,14 +269,14 @@ async function multiLinePrefillFlow(content: string): Promise<void> {
   });
 }
 
-async function nonPrintablePrefillFlow(content: string, start: number, end: number): Promise<void> {
+async function nonPrintableSelectionFlow(content: string, start: number, end: number): Promise<void> {
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await selectRange(editor, 0, start, 0, end);
     await startFlash();
     let current = await state();
     assertFlash(current, 'text');
-    assert.equal(current.query, '', 'non-printable selection must not prefill');
+    assert.equal(current.query, '', 'non-printable selection must start empty');
     assert.deepEqual(current.hits, []);
 
     await escape();
@@ -295,7 +287,7 @@ async function nonPrintablePrefillFlow(content: string, start: number, end: numb
   });
 }
 
-async function emptyPrefillFlow(placement: CursorPlacement): Promise<void> {
+async function emptySelectionFlow(placement: CursorPlacement): Promise<void> {
   await withScratch(occurrenceDoc('flash', 3), async (editor) => {
     const original = editor.document.getText();
     const entry = placementPosition(editor, placement);
@@ -341,13 +333,12 @@ async function selectionModeFlow(
     await startFlash('lazyvimFlash.flashSelect');
     let current = await state();
     assertFlash(current, 'text');
-    assert.equal(current.query, withSelection ? shape.token : '');
-    if (!withSelection) {
-      await typeQuery(editor, shape.query);
-      current = await state();
-      assertFlash(current, 'text');
-      assert.equal(current.query, shape.query);
-    }
+    assert.equal(current.query, '');
+    assert.deepEqual(current.hits, []);
+    await typeQuery(editor, shape.query);
+    current = await state();
+    assertFlash(current, 'text');
+    assert.equal(current.query, shape.query);
     assert.ok(current.hits.length > 0);
 
     const target = current.hits[0];
@@ -1405,9 +1396,15 @@ async function selectionShiftLabelFlow(shape: QueryShape, count: number): Promis
     await startFlash('lazyvimFlash.flashSelect');
     const initial = await state();
     assertFlash(initial, 'text');
-    assert.equal(initial.query, shape.token);
-    assert.ok(initial.hits.length >= 3);
-    const target = initial.hits.find(
+    assert.equal(initial.query, '');
+    assert.deepEqual(initial.hits, []);
+
+    await typeQuery(editor, shape.query);
+    const entered = await state();
+    assertFlash(entered, 'text');
+    assert.equal(entered.query, shape.query);
+    assert.ok(entered.hits.length >= 3);
+    const target = entered.hits.find(
       (hit) => hit.line !== anchor.line || hit.start !== anchor.character
     );
     assert.ok(target, 'selection mode has another target');
@@ -1415,7 +1412,7 @@ async function selectionShiftLabelFlow(shape: QueryShape, count: number): Promis
     await typeQuery(editor, target.label.toUpperCase());
     const during = await state();
     assertFlash(during, 'text');
-    assert.equal(during.query, shape.token);
+    assert.equal(during.query, shape.query);
     await settleSelection(editor);
     assert.equal(editor.selections.length, 2);
     const added = editor.selections.find(
@@ -1711,8 +1708,8 @@ describe('matrix', () => {
     }
   }
 
-  // ---- B: selection prefill / selection mode / origin return -------------
-  // prefill 14 + multi-line 4 + non-printable 3 + empty 3
+  // ---- B: selection entry / selection mode / origin return ---------------
+  // entry 14 + multi-line 4 + non-printable 3 + empty 3
   // + selection mode 21 + 14
   // + origin 7 + 4 + 3 + 2 + 2 + 2 = 79
   {
@@ -1723,7 +1720,9 @@ describe('matrix', () => {
     };
     for (const shape of SHAPES) {
       for (const direction of DIRECTIONS) {
-        register(`prefill ${shape.id} ${direction}`, () => prefillFlow(shape, direction));
+        register(`selection entry ${shape.id} ${direction}`, () =>
+          selectionEntryFlow(shape, direction)
+        );
       }
     }
     const multiLineDocs = [
@@ -1733,19 +1732,19 @@ describe('matrix', () => {
       'const a = 1;\nconst b = 2;\n',
     ];
     multiLineDocs.forEach((content, docIndex) => {
-      register(`multi-line selection ${docIndex}`, () => multiLinePrefillFlow(content));
+      register(`multi-line selection ${docIndex}`, () => multiLineSelectionFlow(content));
     });
-    register('tab selection does not prefill', () =>
-      nonPrintablePrefillFlow('a\tb cd\n', 0, 3)
+    register('tab selection starts empty', () =>
+      nonPrintableSelectionFlow('a\tb cd\n', 0, 3)
     );
-    register('NUL selection does not prefill', () =>
-      nonPrintablePrefillFlow('x\u0000y z\n', 0, 3)
+    register('NUL selection starts empty', () =>
+      nonPrintableSelectionFlow('x\u0000y z\n', 0, 3)
     );
-    register('control char selection does not prefill', () =>
-      nonPrintablePrefillFlow('p\u0007q r\n', 0, 3)
+    register('control char selection starts empty', () =>
+      nonPrintableSelectionFlow('p\u0007q r\n', 0, 3)
     );
     for (const placement of CURSOR_PLACEMENTS) {
-      register(`empty selection ${placement}`, () => emptyPrefillFlow(placement));
+      register(`empty selection ${placement}`, () => emptySelectionFlow(placement));
     }
     for (const shape of SHAPES) {
       for (const placement of CURSOR_PLACEMENTS) {
@@ -2103,7 +2102,7 @@ describe('matrix', () => {
 
   // ---- G: Korean / Unicode ----------------------------------------------
   // 5 shapes × 4 counts × 3 placements = 60
-  // + emoji backspace 2 + prefill 2 + line 2 + word 2 = 68
+  // + emoji backspace 2 + selection entry 2 + line 2 + word 2 = 68
   {
     let index = 0;
     const register = (name: string, fn: TestFn): void => {
@@ -2121,9 +2120,11 @@ describe('matrix', () => {
     }
     register('emoji query loses one UTF-16 unit', () => emojiBackspaceFlow(1));
     register('emoji query backspace twice empties', () => emojiBackspaceFlow(2));
-    register('korean prefill 한글', () => prefillFlow(UNICODE_SHAPES[0], 'forward'));
-    register('korean prefill 플래시 backward', () =>
-      prefillFlow(UNICODE_SHAPES[1], 'backward')
+    register('korean selection entry 한글', () =>
+      selectionEntryFlow(UNICODE_SHAPES[0], 'forward')
+    );
+    register('korean selection entry 플래시 backward', () =>
+      selectionEntryFlow(UNICODE_SHAPES[1], 'backward')
     );
     register('korean line hint jump', () => unicodeLineHintFlow('jump'));
     register('korean line hint enter', () => unicodeLineHintFlow('enter'));
@@ -2132,10 +2133,10 @@ describe('matrix', () => {
   }
 });
 
-// ------------------------------------------------------------ block prefill
+// -------------------------------------------------------- block selections
 
-describe('block prefill', () => {
-  it('block prefill two selections start empty with Alt+F', async () => {
+describe('block selections', () => {
+  it('two selections start empty with Alt+F', async () => {
     const content = 'alpha one\nbravo two\ncharlie three\n';
     await withScratch(content, async (editor) => {
       const original = editor.document.getText();
@@ -2148,7 +2149,7 @@ describe('block prefill', () => {
 
       const current = await state();
       assertFlash(current, 'text');
-      assert.equal(current.query, '', 'more than one selection must not prefill');
+      assert.equal(current.query, '', 'more than one selection must start empty');
       assert.deepEqual(current.hits, []);
       assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 1 });
 
@@ -2158,7 +2159,7 @@ describe('block prefill', () => {
     });
   });
 
-  it('block prefill three-line block starts empty with Alt+F', async () => {
+  it('three-line block starts empty with Alt+F', async () => {
     const content = 'aaaaaa\nbbbbbb\ncccccc\n';
     await withScratch(content, async (editor) => {
       const original = editor.document.getText();
@@ -2170,7 +2171,7 @@ describe('block prefill', () => {
 
       let current = await state();
       assertFlash(current, 'text');
-      assert.equal(current.query, '', 'a three-line block must not prefill');
+      assert.equal(current.query, '', 'a three-line block must start empty');
       assert.deepEqual(current.hits, []);
 
       await typeQuery(editor, 'q');
@@ -2185,7 +2186,7 @@ describe('block prefill', () => {
     });
   });
 
-  it('block prefill three-line block anchors Alt+S at the primary cursor', async () => {
+  it('three-line block anchors Alt+S at the primary cursor', async () => {
     const content = 'aaaaaa flash\nbbbbbb flash\ncccccc flash\n';
     await withScratch(content, async (editor) => {
       const original = editor.document.getText();
@@ -2198,7 +2199,7 @@ describe('block prefill', () => {
 
       let current = await state();
       assertFlash(current, 'text');
-      assert.equal(current.query, '', 'a three-line block must not prefill');
+      assert.equal(current.query, '', 'a three-line block must start empty');
       assert.deepEqual(current.hits, []);
 
       await typeQuery(editor, 'flash');
@@ -2222,10 +2223,10 @@ describe('block prefill', () => {
     });
   });
 
-  it('block prefill single-line selection still prefills', () =>
-    prefillFlow(SHAPES[0], 'forward'));
+  it('single-line selection starts empty', () =>
+    selectionEntryFlow(SHAPES[0], 'forward'));
 
-  it('block prefill multi-cursor empty selections start empty with Alt+F', async () => {
+  it('multi-cursor empty selections start empty with Alt+F', async () => {
     const content = 'flash one\nflash two\n';
     await withScratch(content, async (editor) => {
       const original = editor.document.getText();
@@ -2238,7 +2239,7 @@ describe('block prefill', () => {
 
       const current = await state();
       assertFlash(current, 'text');
-      assert.equal(current.query, '', 'empty selections never prefill');
+      assert.equal(current.query, '', 'empty selections stay empty');
       assert.deepEqual(current.hits, []);
 
       await escape();

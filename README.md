@@ -28,7 +28,7 @@
 VSIX로 설치합니다.
 
 ```sh
-code --install-extension lazyvim-flash-vscode-0.5.0.vsix
+code --install-extension lazyvim-flash-vscode-0.5.1.vsix
 ```
 
 또는 VS Code에서 **확장 → `...` → VSIX에서 설치**를 선택합니다.
@@ -77,6 +77,23 @@ code --install-extension lazyvim-flash-vscode-0.5.0.vsix
 - IME가 보내는 `compositionStart`/`replacePreviousChar`/`compositionEnd` 조합도 같은 키 스트림으로 정규화합니다.
 - `lazyvimFlash.koreanJamo`를 `false`로 두면 자모 경로 없이 exact 검색만 사용합니다.
 
+### 한글 초성 검색
+
+같은 두벌식 키로 한글의 **초성**(첫 자음)만 이어서 입력해도 매치됩니다. `한글`을 기준으로:
+
+| 입력 | 매치 |
+| --- | --- |
+| `gr` | `한글` (ㅎ+ㄱ) |
+| `grd` | `한국어` (ㅎ+ㄱ+ㅇ) |
+| `r` | `가`, `값` (ㄱ) |
+| `q` | `밥` (ㅂ) |
+| `rr` | `가구` (ㄱ+ㄱ) |
+
+- 초성 매치는 음절 시작에서만 시작하고, 다음 초성이 이어지는 동안 질의가 길어집니다. `한글`에서 `g`를 누르면 `한`만 매치되고 `r`은 라벨에서 제외되어 `gr` 확장으로 이어집니다.
+- exact 검색과 전체 두벌식 키(자모) 매치가 같은 위치에서 우선하며, 초성은 그 뒤를 채웁니다. `gks`/`gksrmf` 동작은 그대로입니다.
+- 호환 자모 자음(`ㄱ`..`ㅎ`, 겹자음은 두 키)도 초성 질의로 쓸 수 있습니다.
+- `lazyvimFlash.koreanChosung`을 `false`로 두면 초성 경로만 끄고 exact/자모 검색은 유지합니다.
+
 ## 설정
 
 | 설정 | 기본값 | 설명 |
@@ -89,6 +106,7 @@ code --install-extension lazyvim-flash-vscode-0.5.0.vsix
 | `lazyvimFlash.labelReuse` | `true` | 검색어가 길어질 때 살아남은 위치의 이전 라벨 유지 |
 | `lazyvimFlash.labelPlacement` | `before` | 라벨 배지를 매치 시작 앞(`before`) 또는 끝 뒤(`after`)에 표시 |
 | `lazyvimFlash.koreanJamo` | `true` | 한글을 두벌식 자모 접두로 매치하고 IME 조합을 정규화 |
+| `lazyvimFlash.koreanChosung` | `true` | 한글을 초성 키 열로도 매치 (`gr`→`한글`, `r`→`값`, `q`→`밥`) |
 
 프롬프트 색은 `workbench.colorCustomizations`의 `lazyvimFlash.statusBackground`/`statusForeground`로 바꿀 수 있고, 상태 표시줄은 테마의 warning 색을 따릅니다.
 
@@ -106,7 +124,7 @@ npm run test:ui            # 데스크톱 UI 스크린샷 (Playwright CDP, xdoto
 ```
 
 - 픽스처: `tests/fixtures/sample.ts`
-- E2E: 599개 데이터 기반 matrix + 24개 기존 feature/smoke = **623개** (0 failed)
+- E2E: 599개 데이터 기반 matrix + 42개 feature/smoke/selection-entry = **641개** (0 failed)
 - 아티팩트: `tests/integration/artifacts/report.json`, `tests/ui/artifacts/*.png`
   (`01-launch.png` … `10-origin.png`: flash, 한글, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
 - VS Code 다운로드 캐시: `.vscode-test/` (gitignore)

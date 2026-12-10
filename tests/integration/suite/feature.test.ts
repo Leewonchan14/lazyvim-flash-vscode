@@ -384,12 +384,12 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
-  it('selection-extending jump preserves the native anchor (and prefills its text)', async () => {
+  it('selection entry starts empty and preserves the native anchor', async () => {
     const editor = await freshFixture();
     const originalText = editor.document.getText();
 
-    // Select the word "flash" on line 1: Alt+F prefills that query and the
-    // jump must extend from this native anchor.
+    // Select the word "flash" on line 1: flash must open with an empty query
+    // and leave this native selection untouched.
     editor.selection = new vscode.Selection(
       new vscode.Position(1, 6),
       new vscode.Position(1, 11)
@@ -398,25 +398,15 @@ describe('feature', () => {
 
     await exec('lazyvimFlash.flash');
     await tick();
-    assert.equal((await debugState()).query, 'flash');
-    assert.equal((await debugState()).hits.length, 6);
-    const target = (await debugState()).hits[0];
+    const entering = await debugState();
+    assert.equal(entering.query, '');
+    assert.equal(entering.hits.length, 0);
 
-    await typeText(editor, target.label);
+    await escape();
 
     assert.equal((await debugState()).phase, 'off');
-    assert.ok(
-      await waitForSelection(
-        editor,
-        { line: 1, character: 6 },
-        { line: target.line, character: target.start }
-      ),
-      'selection-extending jump did not settle'
-    );
     assertPosition(editor.selection.anchor, 1, 6, 'anchor');
-    assertPosition(editor.selection.active, target.line, target.start, 'active');
-
-    await ensureOff(editor);
+    assertPosition(editor.selection.active, 1, 11, 'active');
     assertPristine(editor, originalText);
   });
 
@@ -1059,6 +1049,202 @@ describe('feature', () => {
       assert.ok(
         state.hits.some((hit) => hit.line === 30 && hit.start === 0 && hit.text === '한'),
         'revealed line 30 must carry the 한 hit'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await exec('workbench.action.zoomReset');
+      await tick(60);
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('korean chosung: g → gr labels 한 then 한글', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'g');
+
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'g');
+      const syllable = state.hits.find(
+        (hit) => hit.line === 0 && hit.start === 0
+      );
+      assert.ok(syllable, 'g must label 한');
+      assert.equal(syllable.end, 1, 'g must label 한, not 한글');
+      assert.ok(
+        !state.hits.some((hit) => hit.label === 'r'),
+        'next chosung key r must not be a label'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      // r extends the chosung query instead of jumping.
+      await typeText(editor, 'r');
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gr');
+      const target = state.hits.find(
+        (hit) => hit.line === 0 && hit.start === 0 && hit.end === 2
+      );
+      assert.ok(target, 'gr must label 한글');
+      assert.equal(target.text, '한글');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await typeText(editor, target.label);
+      assert.equal((await debugState()).phase, 'off');
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'chosung label jump did not settle on 한글'
+      );
+      assert.equal(editor.selection.isEmpty, true);
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('korean chosung: gr on 한글자 excludes w and extends to grw', async () => {
+    const content = '한글자';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'g');
+      await typeText(editor, 'r');
+
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gr');
+      let target = state.hits.find(
+        (hit) => hit.line === 0 && hit.start === 0 && hit.end === 2
+      );
+      assert.ok(target, 'gr must label 한글');
+      assert.equal(target.text, '한글');
+      assert.ok(
+        !state.hits.some((hit) => hit.label === 'w'),
+        'next chosung key w must not be a label'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await typeText(editor, 'w');
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'grw');
+      target = state.hits.find(
+        (hit) => hit.line === 0 && hit.start === 0 && hit.end === 3
+      );
+      assert.ok(target, 'grw must label 한글자');
+      assert.equal(target.text, '한글자');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('koreanChosung off disables only the chosung path', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    const config = vscode.workspace.getConfiguration('lazyvimFlash');
+    try {
+      await config.update('koreanChosung', false, vscode.ConfigurationTarget.Global);
+      await tick(100);
+
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gr');
+      let state = await debugState();
+      assert.equal(state.query, 'gr');
+      assert.ok(
+        !state.hits.some((hit) => hit.line === 0 && hit.start === 0 && hit.end === 2),
+        'chosung gr must not match 한글 while disabled'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await escape();
+      await config.update('koreanChosung', true, vscode.ConfigurationTarget.Global);
+      await tick(100);
+
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gr');
+      state = await debugState();
+      assert.ok(
+        state.hits.some(
+          (hit) => hit.line === 0 && hit.start === 0 && hit.end === 2 && hit.text === '한글'
+        ),
+        'chosung gr must match 한글 again'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await config.update('koreanChosung', true, vscode.ConfigurationTarget.Global);
+      await tick(60);
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('korean chosung query auto-scrolls to an off-screen syllable', async () => {
+    const lines: string[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      lines.push(index === 30 ? '한글 target' : `filler line ${index}`);
+    }
+    const content = `${lines.join('\n')}\n`;
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, 0);
+      await tick(60);
+      // This window renders all 40 lines, so zoom in until line 30 is outside
+      // the viewport: only auto-scroll can answer the query then.
+      for (
+        let step = 0;
+        step < 8 &&
+        editor.visibleRanges.some(
+          (range) => range.start.line <= 30 && range.end.line >= 30
+        );
+        step += 1
+      ) {
+        await exec('workbench.action.zoomIn');
+        await tick(200);
+      }
+      assert.equal(
+        editor.visibleRanges.some(
+          (range) => range.start.line <= 30 && range.end.line >= 30
+        ),
+        false,
+        'target line must start off-screen'
+      );
+      // Let the zoom layout settle before flash reads the visible ranges.
+      await tick(500);
+
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gr');
+
+      assert.ok(
+        await waitForVisibleLine(editor, 30, 4000),
+        'chosung hit line not revealed'
+      );
+      const deadline = Date.now() + 4000;
+      let state = await debugState();
+      while (
+        Date.now() < deadline &&
+        !state.hits.some(
+          (hit) => hit.line === 30 && hit.start === 0 && hit.end === 2 && hit.text === '한글'
+        )
+      ) {
+        await tick(25);
+        state = await debugState();
+      }
+      assert.equal(state.query, 'gr');
+      assert.ok(
+        state.hits.some(
+          (hit) => hit.line === 30 && hit.start === 0 && hit.end === 2 && hit.text === '한글'
+        ),
+        'revealed line 30 must carry the 한글 chosung hit'
       );
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {
