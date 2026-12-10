@@ -28,7 +28,7 @@
 VSIX로 설치합니다.
 
 ```sh
-code --install-extension lazyvim-flash-vscode-0.5.0.vsix
+code --install-extension lazyvim-flash-vscode-0.5.1.vsix
 ```
 
 또는 VS Code에서 **확장 → `...` → VSIX에서 설치**를 선택합니다.

@@ -2,7 +2,7 @@
   "name": "lazyvim-flash-vscode",
   "displayName": "LazyVim Flash",
   "description": "flash.nvim 스타일 flash 점프 — Alt+F 하나로 보이는 텍스트에 라벨을 띄우고 한 글자로 점프, Shift+라벨로 멀티커서",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "leewonchan14",
   "license": "MIT",
   "engines": {
@@ -225,7 +225,7 @@
     "test:integration": "node tests/integration/run.mjs",
     "test:ui": "node tests/ui/run.mjs",
     "test": "npm run test:unit && npm run test:integration",
-    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.5.0.vsix"
+    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.5.1.vsix"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
