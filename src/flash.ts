@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { findJamoHits } from './core/hangul';
+import { findChosungHits, findJamoHits } from './core/hangul';
 import { assignLabels, labelChars } from './core/labels';
 import { continuationChars, findExactMatches, isCaseSensitiveQuery } from './core/search';
 import type {
@@ -98,6 +98,7 @@ export function computeTextSearch(
   entryCursor: vscode.Position,
   labelCharset: string,
   koreanJamo: boolean,
+  koreanChosung: boolean,
   previousLabels?: ReadonlyMap<string, string>
 ): LabeledHit[] {
   const allHits: SearchHit[] = [];
@@ -118,16 +119,26 @@ export function computeTextSearch(
     }
 
     const exactHits = findExactMatches(lines, query, { caseSensitive });
-    for (const hit of exactHits) hit.surface = index;
-
     const jamoHits = koreanJamo ? findJamoHits(lines, query) : [];
-    for (const hit of jamoHits) hit.surface = index;
+    const chosungHits = koreanChosung ? findChosungHits(lines, query) : [];
 
-    // Exact wins on the same (line, start); jamo hits only fill new starts.
-    const exactKeys = new Set(exactHits.map((hit) => `${hit.line}:${hit.start}`));
-    const hits = exactHits.concat(
-      jamoHits.filter((hit) => !exactKeys.has(`${hit.line}:${hit.start}`))
-    );
+    // Exact wins on the same (line, start); jamo fills new starts, then
+    // chosung fills whatever the first two paths left.
+    const seen = new Set(exactHits.map((hit) => `${hit.line}:${hit.start}`));
+    const hits = exactHits.slice();
+    for (const hit of jamoHits) {
+      const key = `${hit.line}:${hit.start}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      hits.push(hit);
+    }
+    for (const hit of chosungHits) {
+      const key = `${hit.line}:${hit.start}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      hits.push(hit);
+    }
+    for (const hit of hits) hit.surface = index;
     surface.hits = hits;
     allHits.push(...hits);
 
@@ -136,10 +147,15 @@ export function computeTextSearch(
         exclude.add(character);
       }
     }
-    // Jamo prefixes extend with keys, not document characters: exclude the
-    // next key of every jamo hit. Uppercase keys never collide with the
+    // Jamo/chosung prefixes extend with keys, not document characters: exclude
+    // the next key of every such hit. Uppercase keys never collide with the
     // (lowercase) label charset, so they stay assignable.
     for (const hit of jamoHits) {
+      if (hit.nextKey !== undefined && /^[a-z]$/.test(hit.nextKey)) {
+        exclude.add(hit.nextKey);
+      }
+    }
+    for (const hit of chosungHits) {
       if (hit.nextKey !== undefined && /^[a-z]$/.test(hit.nextKey)) {
         exclude.add(hit.nextKey);
       }

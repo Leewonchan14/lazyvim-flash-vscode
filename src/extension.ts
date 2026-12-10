@@ -3,7 +3,7 @@ import { readConfig, type FlashConfig } from './config';
 import { labelChars, labelDistance } from './core/labels';
 import { lineStartHits, wordStartHits } from './core/hints';
 import { findExactMatches, isCaseSensitiveQuery } from './core/search';
-import { findJamoHits, isHangulText } from './core/hangul';
+import { findChosungHits, findJamoHits, isHangulText } from './core/hangul';
 import {
   scopeHits,
   symbolHits,
@@ -179,8 +179,8 @@ class Controller implements vscode.Disposable {
   private composing = false;
   private compositionBase = '';
   private compositionTail = '';
-  /** Jamo-prefix hit positions from the previous text recompute. */
-  private previousJamoKeys = new Set<string>();
+  /** Jamo/chosung hit positions from the previous text recompute. */
+  private previousKoreanKeys = new Set<string>();
 
   constructor() {
     this.subscriptions.push(
@@ -547,7 +547,7 @@ class Controller implements vscode.Disposable {
     prefill: boolean
   ): FlashSession {
     this.resetComposition();
-    this.previousJamoKeys.clear();
+    this.previousKoreanKeys.clear();
     this.clearDecorations();
     const session: FlashSession = {
       mode,
@@ -654,16 +654,16 @@ class Controller implements vscode.Disposable {
 
   private recomputeText(session: FlashSession, config: FlashConfig, reuse: boolean): void {
     session.surfaces = this.buildTextSurfaces(session.primary, config);
-    // Jamo-prefix hits compete for label slots. When their positions change
-    // between queries (a Hangul run stops matching a Latin/jamo query), a
-    // label held by the vanished hit would stay unused and surviving exact
+    // Jamo/chosung prefix hits compete for label slots. When their positions
+    // change between queries (a Hangul run stops matching a Latin/jamo query),
+    // a label held by the vanished hit would stay unused and surviving exact
     // hits would keep labels inherited from the larger hit set (e.g. the
     // `f` → `fl` step leaves the nearest label at `d` instead of `a`).
-    // Reusing labels only across an unchanged jamo hit set keeps the
+    // Reusing labels only across an unchanged jamo/chosung hit set keeps the
     // surviving-label rule without that gap.
-    const jamoKeys = this.currentJamoKeys(session, config);
+    const koreanKeys = this.currentKoreanKeys(session, config);
     const previous =
-      reuse && sameKeys(jamoKeys, this.previousJamoKeys)
+      reuse && sameKeys(koreanKeys, this.previousKoreanKeys)
         ? session.previousLabels
         : undefined;
     const labeled = computeTextSearch(
@@ -673,23 +673,31 @@ class Controller implements vscode.Disposable {
       session.entryCursor,
       config.labelCharset,
       config.koreanJamo,
+      config.koreanChosung,
       previous
     );
 
-    this.previousJamoKeys = jamoKeys;
+    this.previousKoreanKeys = koreanKeys;
     session.previousLabels.clear();
     for (const hit of labeled) session.previousLabels.set(labelKey(hit), hit.label);
     session.lastQuery = session.query;
   }
 
-  /** Positions of the jamo-prefix hits the current query produces. */
-  private currentJamoKeys(session: FlashSession, config: FlashConfig): Set<string> {
+  /** Positions of the jamo/chosung prefix hits the current query produces. */
+  private currentKoreanKeys(session: FlashSession, config: FlashConfig): Set<string> {
     const keys = new Set<string>();
-    if (!config.koreanJamo) return keys;
+    if (!config.koreanJamo && !config.koreanChosung) return keys;
     for (let index = 0; index < session.surfaces.length; index++) {
       const lines = collectVisibleLines(session.surfaces[index].editor);
-      for (const hit of findJamoHits(lines, session.query)) {
-        keys.add(`${index}:${hit.line}:${hit.start}`);
+      if (config.koreanJamo) {
+        for (const hit of findJamoHits(lines, session.query)) {
+          keys.add(`${index}:${hit.line}:${hit.start}`);
+        }
+      }
+      if (config.koreanChosung) {
+        for (const hit of findChosungHits(lines, session.query)) {
+          keys.add(`${index}:${hit.line}:${hit.start}`);
+        }
       }
     }
     return keys;
@@ -762,16 +770,19 @@ class Controller implements vscode.Disposable {
     const hits = findExactMatches(lines, session.query, {
       caseSensitive: isCaseSensitiveQuery(session.query, config.smartCase),
     });
-    if (config.koreanJamo) {
-      // Exact matches win over jamo-prefix matches at the same position.
-      const seen = new Set(hits.map((hit) => `${hit.line}:${hit.start}`));
-      for (const hit of findJamoHits(lines, session.query)) {
+    // Exact matches win over jamo-prefix and chosung matches at the same
+    // position; jamo wins over chosung.
+    const seen = new Set(hits.map((hit) => `${hit.line}:${hit.start}`));
+    const addKorean = (found: readonly SearchHit[]): void => {
+      for (const hit of found) {
         const key = `${hit.line}:${hit.start}`;
         if (seen.has(key)) continue;
         seen.add(key);
         hits.push(hit);
       }
-    }
+    };
+    if (config.koreanJamo) addKorean(findJamoHits(lines, session.query));
+    if (config.koreanChosung) addKorean(findChosungHits(lines, session.query));
     if (hits.length === 0) return;
 
     const columns = columnWidth(lines);

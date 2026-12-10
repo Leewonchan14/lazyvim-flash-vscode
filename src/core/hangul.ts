@@ -209,6 +209,50 @@ export function jamoQuery(query: string): string | null {
   return keys.length > 0 ? keys : null;
 }
 
+/** Initial-consonant keys; lowercase membership gates chosung queries. */
+const CHOSUNG_KEY_SET: ReadonlySet<string> = new Set(INITIAL_KEYS);
+
+/**
+ * Chosung key for one Hangul syllable code point: its initial consonant only,
+ * independent of the medial vowel and final consonant (값 = ㄱㅏㅂㅅ -> `r`).
+ */
+function syllableChosungKey(codePoint: number): string {
+  const initial = Math.floor((codePoint - SYLLABLE_FIRST) / 588);
+  return INITIAL_KEYS[initial];
+}
+
+/**
+ * Normalize a raw flash query to a chosung (initial consonant) key stream.
+ *
+ * Hangul syllables contribute one initial-consonant key; compatibility
+ * consonants contribute their dubeolsik keys (compound jamo two keys, e.g.
+ * ㄳ -> `rt`). Only lowercase Latin from the initial-consonant key set passes.
+ * Compatibility vowels, medial-vowel keys (`k`, `l`, ...), raw uppercase,
+ * digits, whitespace and punctuation disable the path -> null.
+ */
+export function chosungQuery(query: string): string | null {
+  if (query.length === 0) return null;
+  let keys = '';
+  for (const character of query) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint === undefined) return null;
+    if (codePoint >= 0x61 && codePoint <= 0x7a) {
+      if (!CHOSUNG_KEY_SET.has(character)) return null;
+      keys += character;
+      continue;
+    }
+    if (codePoint >= SYLLABLE_FIRST && codePoint <= SYLLABLE_LAST) {
+      keys += syllableChosungKey(codePoint);
+      continue;
+    }
+    // Only compatibility consonants (U+3131..U+314E) belong to a chosung run.
+    const cell = COMPATIBILITY_JAMO.get(codePoint);
+    if (!cell || !cell.start) return null;
+    keys += cell.keys;
+  }
+  return keys.length > 0 ? keys : null;
+}
+
 /** Search hit with the next key the user would type to extend the match. */
 export interface JamoHit extends SearchHit {
   /** Next key in the same run (after the matched keys), if any. */
@@ -301,6 +345,109 @@ export function findJamoHits(
           text: text.slice(start, end),
         };
         if (nextKey !== undefined) hit.nextKey = nextKey;
+        hits.push(hit);
+      }
+    }
+  }
+  return hits;
+}
+
+interface ChosungCell {
+  /** Initial-consonant keys contributed by this character. */
+  keys: string;
+  /** UTF-16 start offset of the character in the line. */
+  startOffset: number;
+  /** UTF-16 end offset of the character in the line. */
+  end: number;
+  /** Index of the first key in the run's key string. */
+  keyStart: number;
+}
+
+/**
+ * Build chosung runs for one line. Only consecutive Hangul syllables and
+ * compatibility consonants join a run; vowels, Latin, digits, whitespace and
+ * punctuation break them.
+ */
+function buildChosungRuns(text: string): ChosungCell[][] {
+  const runs: ChosungCell[][] = [];
+  let run: ChosungCell[] = [];
+  let keyLength = 0;
+  let offset = 0;
+
+  for (const character of text) {
+    const codePoint = character.codePointAt(0);
+    let keys: string | null = null;
+    if (codePoint !== undefined) {
+      if (codePoint >= SYLLABLE_FIRST && codePoint <= SYLLABLE_LAST) {
+        keys = syllableChosungKey(codePoint);
+      } else {
+        const cell = COMPATIBILITY_JAMO.get(codePoint);
+        if (cell?.start) keys = cell.keys;
+      }
+    }
+    if (keys === null) {
+      if (run.length > 0) {
+        runs.push(run);
+        run = [];
+        keyLength = 0;
+      }
+      offset += character.length;
+      continue;
+    }
+    run.push({
+      keys,
+      startOffset: offset,
+      end: offset + character.length,
+      keyStart: keyLength,
+    });
+    keyLength += keys.length;
+    offset += character.length;
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+}
+
+/**
+ * Search visible lines for chosung (initial-consonant) prefix hits.
+ *
+ * A hit starts only at a syllable/initial position and the query must be a
+ * prefix of the run's chosung stream from there. `end` is the end of the last
+ * matched syllable; `nextKey` is the following syllable's initial key.
+ */
+export function findChosungHits(
+  lines: readonly TextLine[],
+  query: string
+): JamoHit[] {
+  const keys = chosungQuery(query);
+  if (!keys) return [];
+
+  const hits: JamoHit[] = [];
+  for (const { line, text } of lines) {
+    if (!isHangulText(text)) continue;
+    for (const run of buildChosungRuns(text)) {
+      const keyText = run.map((cell) => cell.keys).join('');
+      for (let index = 0; index < run.length; index++) {
+        const cell = run[index];
+        if (!keyText.startsWith(keys, cell.keyStart)) continue;
+
+        const lastKeyIndex = cell.keyStart + keys.length - 1;
+        let endCell = index;
+        while (
+          endCell < run.length &&
+          run[endCell].keyStart + run[endCell].keys.length - 1 < lastKeyIndex
+        ) {
+          endCell += 1;
+        }
+        const start = run[index].startOffset;
+        const end = run[endCell].end;
+        const hit: JamoHit = {
+          line,
+          start,
+          end,
+          text: text.slice(start, end),
+        };
+        const nextCell = run[endCell + 1];
+        if (nextCell !== undefined) hit.nextKey = nextCell.keys[0];
         hits.push(hit);
       }
     }
