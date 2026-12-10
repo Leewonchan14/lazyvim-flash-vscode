@@ -90,7 +90,11 @@ no char-hint type and no second badge path.
 ## Status (`src/status.ts`)
 
 - Idle: `$(zap) FLASH`, command `lazyvimFlash.flash`, tooltip mentions `Alt+F`.
-- Flash: `$(zap) s: ${query || '…'} · ${hits.length}`.
+- Flash: `${statusIcon(mode)} ${modeLabel(mode)} ${query || '…'} · ${hits.length}`
+  (text `$(zap) FLASH “f” · 13`, symbol `$(symbol-class) SYM “foo” · 3`).
+  Query is quoted with `“…”`; empty query is `…`. The status item uses
+  `statusBarItem.warningBackground` while flashing; the prompt uses
+  `lazyvimFlash.statusBackground`/`statusForeground`.
 - No editor: transient `flash: 이 화면에서는 텍스트 편집기를 찾을 수 없습니다`
   (2 s).
 

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { findJamoHits } from './core/hangul';
 import { assignLabels, labelChars } from './core/labels';
 import { continuationChars, findExactMatches, isCaseSensitiveQuery } from './core/search';
 import type {
@@ -96,6 +97,7 @@ export function computeTextSearch(
   smartCase: boolean,
   entryCursor: vscode.Position,
   labelCharset: string,
+  koreanJamo: boolean,
   previousLabels?: ReadonlyMap<string, string>
 ): LabeledHit[] {
   const allHits: SearchHit[] = [];
@@ -115,13 +117,31 @@ export function computeTextSearch(
       continue;
     }
 
-    const hits = findExactMatches(lines, query, { caseSensitive });
-    for (const hit of hits) hit.surface = index;
+    const exactHits = findExactMatches(lines, query, { caseSensitive });
+    for (const hit of exactHits) hit.surface = index;
+
+    const jamoHits = koreanJamo ? findJamoHits(lines, query) : [];
+    for (const hit of jamoHits) hit.surface = index;
+
+    // Exact wins on the same (line, start); jamo hits only fill new starts.
+    const exactKeys = new Set(exactHits.map((hit) => `${hit.line}:${hit.start}`));
+    const hits = exactHits.concat(
+      jamoHits.filter((hit) => !exactKeys.has(`${hit.line}:${hit.start}`))
+    );
     surface.hits = hits;
     allHits.push(...hits);
-    if (hits.length > 0) {
-      for (const character of continuationChars(lines, hits, { caseSensitive })) {
+
+    if (exactHits.length > 0) {
+      for (const character of continuationChars(lines, exactHits, { caseSensitive })) {
         exclude.add(character);
+      }
+    }
+    // Jamo prefixes extend with keys, not document characters: exclude the
+    // next key of every jamo hit. Uppercase keys never collide with the
+    // (lowercase) label charset, so they stay assignable.
+    for (const hit of jamoHits) {
+      if (hit.nextKey !== undefined && /^[a-z]$/.test(hit.nextKey)) {
+        exclude.add(hit.nextKey);
       }
     }
   }

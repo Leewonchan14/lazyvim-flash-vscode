@@ -28,15 +28,15 @@
 VSIX로 설치합니다.
 
 ```sh
-code --install-extension lazyvim-flash-vscode-0.4.1.vsix
+code --install-extension lazyvim-flash-vscode-0.5.0.vsix
 ```
 
 또는 VS Code에서 **확장 → `...` → VSIX에서 설치**를 선택합니다.
 
 ## 사용
 
-1. 편집기에서 `Alt+F` — 상태 표시줄이 `$(zap) FLASH`에서 `$(zap) s: … · 0`으로 바뀝니다.
-2. 검색어 입력 (예: `fla`) — 보이는 매치에 라벨이 붙고 상태 표시줄에 `s: fla · 7`이 표시됩니다.
+1. 편집기에서 `Alt+F` — 상태 표시줄이 `$(zap) FLASH`에서 `$(zap) FLASH … · 0`으로 바뀝니다.
+2. 검색어 입력 (예: `fla`) — 보이는 매치에 라벨이 붙고 상태 표시줄에 `FLASH “fla” · 7`이 표시됩니다.
 3. 라벨 키 입력 → 해당 매치로 점프합니다. `Enter`는 가장 가까운 매치, `Esc`는 취소.
 4. `Shift`+라벨 → 해당 매치에 커서를 추가합니다. flash는 계속 열려 있습니다.
 5. `Alt+Backspace` → 마지막 점프 전 위치로 돌아갑니다.
@@ -60,6 +60,23 @@ code --install-extension lazyvim-flash-vscode-0.4.1.vsix
 | `Backspace` | 검색어에서 UTF-16 한 단위 삭제, 빈 검색어면 유지 |
 | `Esc` | flash 취소 (문서/선택/추가된 커서는 그대로) |
 
+### 한글 자모 검색 (두벌식)
+
+한글을 직접 입력하지 않아도 두벌식 키 조합으로 한글 텍스트에 라벨이 뜹니다. `한글`을 기준으로:
+
+| 입력 | 매치 |
+| --- | --- |
+| `g` | `ㅎ`/`하`/`한` (접두) |
+| `gk` | `하`/`한` |
+| `gks` | `한` |
+| `gksrmf` | `한글` |
+
+- 매치는 음절 시작(초성)에서만 시작하고, 질의는 음절 중간에서 끝날 수 있습니다.
+- 다음 입력이 될 키(예: `g` 뒤의 `k`)는 라벨에서 제외되어 점프 대신 질의가 길어집니다.
+- 라틴 소문자는 그대로, 한글 음절/호환 자모는 두벌식 키로 분해합니다. 공백·숫자·문장부호나 raw 대문자가 있으면 자모 경로를 끄고 기존 exact 검색과 Shift+라벨로 동작합니다.
+- IME가 보내는 `compositionStart`/`replacePreviousChar`/`compositionEnd` 조합도 같은 키 스트림으로 정규화합니다.
+- `lazyvimFlash.koreanJamo`를 `false`로 두면 자모 경로 없이 exact 검색만 사용합니다.
+
 ## 설정
 
 | 설정 | 기본값 | 설명 |
@@ -71,6 +88,9 @@ code --install-extension lazyvim-flash-vscode-0.4.1.vsix
 | `lazyvimFlash.multiWindow` | `true` | 일반 텍스트 탭에서 보이는 모든 분할 편집기에 전역 라벨 표시 |
 | `lazyvimFlash.labelReuse` | `true` | 검색어가 길어질 때 살아남은 위치의 이전 라벨 유지 |
 | `lazyvimFlash.labelPlacement` | `before` | 라벨 배지를 매치 시작 앞(`before`) 또는 끝 뒤(`after`)에 표시 |
+| `lazyvimFlash.koreanJamo` | `true` | 한글을 두벌식 자모 접두로 매치하고 IME 조합을 정규화 |
+
+프롬프트 색은 `workbench.colorCustomizations`의 `lazyvimFlash.statusBackground`/`statusForeground`로 바꿀 수 있고, 상태 표시줄은 테마의 warning 색을 따릅니다.
 
 ## 테스트
 

@@ -166,6 +166,36 @@ async function waitForStatusBar(page, includes, timeoutMs = 30_000) {
   return text;
 }
 
+async function flashStatusBarItemText(page) {
+  return page.evaluate(() => {
+    const item = [...document.querySelectorAll('.statusbar-item')].find((element) =>
+      element.textContent.includes('FLASH')
+    );
+    return item ? item.textContent : null;
+  });
+}
+
+async function flashStatusBarBackground(page) {
+  return page.evaluate(() => {
+    const item = [...document.querySelectorAll('.statusbar-item')].find((element) =>
+      element.textContent.includes('FLASH')
+    );
+    return item ? getComputedStyle(item).backgroundColor : null;
+  });
+}
+
+/** The flash item is idle only when it shows FLASH without a query/count. */
+async function waitForIdleFlash(page, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let text = null;
+  while (Date.now() < deadline) {
+    text = await flashStatusBarItemText(page);
+    if (text && text.includes('FLASH') && !text.includes('·')) return text;
+    await sleep(500);
+  }
+  return text;
+}
+
 async function capture(page, name, shots) {
   const file = path.join(artifactsDir, name);
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -219,9 +249,19 @@ async function runCdpScenario(page) {
   }
 
   await page.keyboard.press('Alt+f');
-  status = await waitForStatusBar(page, 's: … · 0');
-  if (!status.includes('s: … · 0')) {
+  status = await waitForStatusBar(page, 'FLASH … · 0');
+  if (!status.includes('FLASH … · 0')) {
     throw new Error(`status bar is not the empty flash state: ${JSON.stringify(status)}`);
+  }
+  const flashBackground = await flashStatusBarBackground(page);
+  if (
+    !flashBackground ||
+    flashBackground === 'rgba(0, 0, 0, 0)' ||
+    flashBackground === 'transparent'
+  ) {
+    throw new Error(
+      `flash status bar item has no background: ${JSON.stringify(flashBackground)}`
+    );
   }
 
   await page.keyboard.type('fla', { delay: 150 });
@@ -236,17 +276,23 @@ async function runCdpScenario(page) {
   // Query `fla` excludes continuation `s`, so labels start a, d, f, ...; `a`
   // is the first label.
   await page.keyboard.press('a');
-  status = await waitForStatusBar(page, 'FLASH');
-  await capture(page, '03-after-jump.png', shots);
-  if (!status.includes('FLASH')) {
+  status = await waitForIdleFlash(page);
+  if (!status || !status.includes('FLASH')) {
     throw new Error(`status bar does not return to FLASH after the jump: ${JSON.stringify(status)}`);
   }
+  const idleBackground = await flashStatusBarBackground(page);
+  if (idleBackground !== 'rgba(0, 0, 0, 0)' && idleBackground !== 'transparent') {
+    throw new Error(
+      `idle status bar item background is not transparent: ${JSON.stringify(idleBackground)}`
+    );
+  }
+  await capture(page, '03-after-jump.png', shots);
 
   // Korean evidence: reopen flash and inject a composed Korean query. If the
   // CDP injection does not reach the `type` command, skip (the integration
   // test covers the Korean query path deterministically).
   await page.keyboard.press('Alt+f');
-  status = await waitForStatusBar(page, 's: … · 0');
+  status = await waitForStatusBar(page, 'FLASH … · 0');
   await page.keyboard.insertText('한글');
   status = await waitForStatusBar(page, '한글', 5_000);
   if (status.includes('한글')) {
@@ -254,9 +300,9 @@ async function runCdpScenario(page) {
     await capture(page, '04-korean.png', shots);
     if (/· [1-9]/.test(status)) {
       await page.keyboard.press('a');
-      status = await waitForStatusBar(page, 'FLASH');
+      status = await waitForIdleFlash(page);
       await capture(page, '05-korean-jump.png', shots);
-      if (!status.includes('FLASH')) {
+      if (!status || !status.includes('FLASH')) {
         throw new Error(
           `status bar does not return to FLASH after the Korean jump: ${JSON.stringify(status)}`
         );
@@ -278,8 +324,8 @@ async function runCdpScenario(page) {
   }
   // Jump with the first label to show the anchor→target selection.
   await page.keyboard.press('a');
-  status = await waitForStatusBar(page, 'FLASH', 8_000);
-  if (!status.includes('FLASH')) {
+  status = await waitForIdleFlash(page, 8_000);
+  if (!status || !status.includes('FLASH')) {
     throw new Error(`selection-mode jump did not finish: ${JSON.stringify(status)}`);
   }
   await capture(page, '06-selection.png', shots);
@@ -287,8 +333,8 @@ async function runCdpScenario(page) {
 
   // Symbol mode (Alt+T). Labels are uppercase; Escape leaves the mode.
   await page.keyboard.press('Alt+t');
-  status = await waitForStatusBar(page, 'sym:', 12_000);
-  if (!status.includes('sym:')) {
+  status = await waitForStatusBar(page, 'SYM', 12_000);
+  if (!status.includes('SYM')) {
     throw new Error(`status bar does not show symbol flash: ${JSON.stringify(status)}`);
   }
   await capture(page, '07-symbols.png', shots);
@@ -297,8 +343,8 @@ async function runCdpScenario(page) {
 
   // Line hints (Alt+L).
   await page.keyboard.press('Alt+l');
-  status = await waitForStatusBar(page, 'line:', 8_000);
-  if (!status.includes('line:')) {
+  status = await waitForStatusBar(page, 'LINE', 8_000);
+  if (!status.includes('LINE')) {
     throw new Error(`status bar does not show line hints: ${JSON.stringify(status)}`);
   }
   await capture(page, '08-line-hints.png', shots);
@@ -307,8 +353,8 @@ async function runCdpScenario(page) {
 
   // Word hints (Alt+W).
   await page.keyboard.press('Alt+w');
-  status = await waitForStatusBar(page, 'word:', 8_000);
-  if (!status.includes('word:')) {
+  status = await waitForStatusBar(page, 'WORD', 8_000);
+  if (!status.includes('WORD')) {
     throw new Error(`status bar does not show word hints: ${JSON.stringify(status)}`);
   }
   await capture(page, '09-word-hints.png', shots);
@@ -317,11 +363,11 @@ async function runCdpScenario(page) {
 
   // Origin return: flash -> jump -> Alt+Backspace.
   await page.keyboard.press('Alt+f');
-  await waitForStatusBar(page, 's: … · 0', 8_000);
+  await waitForStatusBar(page, 'FLASH … · 0', 8_000);
   await page.keyboard.type('fla', { delay: 120 });
   await waitForStatusBar(page, 'fla', 8_000);
   await page.keyboard.press('a');
-  await waitForStatusBar(page, 'FLASH', 8_000);
+  await waitForIdleFlash(page, 8_000);
   await page.keyboard.press('Alt+Backspace');
   await sleep(500);
   status = await statusBarText(page);

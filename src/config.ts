@@ -13,6 +13,8 @@ export interface FlashConfig {
   multiWindow: boolean;
   labelReuse: boolean;
   labelPlacement: LabelPlacement;
+  /** Match Hangul through dubeolsik key streams (prefix matching). */
+  koreanJamo: boolean;
 }
 
 /**
@@ -54,5 +56,6 @@ export function readConfig(): FlashConfig {
     labelPlacement: normalizeLabelPlacement(
       configuration.get<string>('labelPlacement', 'before')
     ),
+    koreanJamo: configuration.get<boolean>('koreanJamo', true),
   };
 }
