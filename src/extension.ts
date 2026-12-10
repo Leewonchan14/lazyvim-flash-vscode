@@ -314,7 +314,7 @@ class Controller implements vscode.Disposable {
     }
 
     this.symbolCandidates = likes.map((like) => toInternalHit(like, like.name));
-    this.beginSession('symbol', editor, '', null, false);
+    this.beginSession('symbol', editor, '', null);
   }
 
   async startScopeFlash(): Promise<void> {
@@ -349,7 +349,7 @@ class Controller implements vscode.Disposable {
       );
       return toInternalHit(like, editor.document.getText(range));
     });
-    this.beginSession('scope', editor, '', null, false);
+    this.beginSession('scope', editor, '', null);
     const session = this.flash;
     if (session) {
       session.surfaces[0].hits = hits;
@@ -384,7 +384,6 @@ class Controller implements vscode.Disposable {
       if (this.compositionTail.length > 0) {
         this.compositionTail = Array.from(this.compositionTail).slice(0, -1).join('');
         session.query = this.compositionBase + this.compositionTail;
-        session.prefill = false;
         this.recompute();
         return;
       }
@@ -396,7 +395,6 @@ class Controller implements vscode.Disposable {
     // Removing the last UTF-16 unit is a no-op on an empty query: flash stays
     // alive. Honour JS `slice` semantics for surrogate pairs exactly.
     session.query = session.query.slice(0, -1);
-    session.prefill = false;
     this.recompute();
   }
 
@@ -543,8 +541,7 @@ class Controller implements vscode.Disposable {
     mode: FlashMode,
     editor: vscode.TextEditor,
     query: string,
-    anchor: vscode.Position | null,
-    prefill: boolean
+    anchor: vscode.Position | null
   ): FlashSession {
     this.resetComposition();
     this.previousKoreanKeys.clear();
@@ -559,7 +556,6 @@ class Controller implements vscode.Disposable {
       previousLabels: new Map(),
       autoScrolledQuery: null,
       selectMode: false,
-      prefill,
       lastQuery: '',
     };
     this.flash = session;
@@ -579,19 +575,6 @@ class Controller implements vscode.Disposable {
     // Column/block selection becomes one selection per line, so more than one
     // selection means the primary range is not the whole user selection.
     const multi = editor.selections.length > 1;
-    let query = '';
-    let prefill = false;
-    if (
-      !multi &&
-      !selection.isEmpty &&
-      selection.start.line === selection.end.line
-    ) {
-      const selected = editor.document.getText(selection);
-      if (isPrintableText(selected)) {
-        query = selected;
-        prefill = true;
-      }
-    }
     const anchor = selectionMode
       ? multi || selection.isEmpty
         ? selection.active
@@ -600,7 +583,7 @@ class Controller implements vscode.Disposable {
         ? null
         : selection.anchor;
 
-    this.beginSession('text', editor, query, anchor, prefill);
+    this.beginSession('text', editor, '', anchor);
     const session = this.flash;
     if (session) session.selectMode = selectionMode;
   }
@@ -611,7 +594,7 @@ class Controller implements vscode.Disposable {
       void vscode.window.setStatusBarMessage(NO_EDITOR_MESSAGE, 2000);
       return;
     }
-    this.beginSession(mode, editor, '', null, false);
+    this.beginSession(mode, editor, '', null);
   }
 
   // ------------------------------------------------------------- internals
@@ -890,7 +873,6 @@ class Controller implements vscode.Disposable {
 
     if (!isPrintableText(text)) return;
     session.query += text;
-    session.prefill = false;
     this.recompute();
   }
 

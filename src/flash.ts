@@ -38,8 +38,6 @@ export interface FlashSession {
   autoScrolledQuery: string | null;
   /** True for Alt+S (every jump selects anchor→target). */
   selectMode: boolean;
-  /** True until the user types after a selection-prefilled query. */
-  prefill: boolean;
   /** Query value used by the previous text recompute (label reuse). */
   lastQuery: string;
 }

@@ -384,12 +384,12 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
-  it('selection-extending jump preserves the native anchor (and prefills its text)', async () => {
+  it('selection entry starts empty and preserves the native anchor', async () => {
     const editor = await freshFixture();
     const originalText = editor.document.getText();
 
-    // Select the word "flash" on line 1: Alt+F prefills that query and the
-    // jump must extend from this native anchor.
+    // Select the word "flash" on line 1: flash must open with an empty query
+    // and leave this native selection untouched.
     editor.selection = new vscode.Selection(
       new vscode.Position(1, 6),
       new vscode.Position(1, 11)
@@ -398,25 +398,15 @@ describe('feature', () => {
 
     await exec('lazyvimFlash.flash');
     await tick();
-    assert.equal((await debugState()).query, 'flash');
-    assert.equal((await debugState()).hits.length, 6);
-    const target = (await debugState()).hits[0];
+    const entering = await debugState();
+    assert.equal(entering.query, '');
+    assert.equal(entering.hits.length, 0);
 
-    await typeText(editor, target.label);
+    await escape();
 
     assert.equal((await debugState()).phase, 'off');
-    assert.ok(
-      await waitForSelection(
-        editor,
-        { line: 1, character: 6 },
-        { line: target.line, character: target.start }
-      ),
-      'selection-extending jump did not settle'
-    );
     assertPosition(editor.selection.anchor, 1, 6, 'anchor');
-    assertPosition(editor.selection.active, target.line, target.start, 'active');
-
-    await ensureOff(editor);
+    assertPosition(editor.selection.active, 1, 11, 'active');
     assertPristine(editor, originalText);
   });
 
