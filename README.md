@@ -124,7 +124,7 @@ npm run test:ui            # 데스크톱 UI 스크린샷 (Playwright CDP, xdoto
 ```
 
 - 픽스처: `tests/fixtures/sample.ts`
-- E2E: 599개 데이터 기반 matrix + 42개 feature/smoke/block-prefill = **641개** (0 failed)
+- E2E: 599개 데이터 기반 matrix + 42개 feature/smoke/selection-entry = **641개** (0 failed)
 - 아티팩트: `tests/integration/artifacts/report.json`, `tests/ui/artifacts/*.png`
   (`01-launch.png` … `10-origin.png`: flash, 한글, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
 - VS Code 다운로드 캐시: `.vscode-test/` (gitignore)

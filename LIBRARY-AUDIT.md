@@ -99,7 +99,7 @@ Legend: **REPLACE** = npm package is justified; **KEEP-BUILTIN** = Node/VS Code/
 
 | Symbol | Verdict | Reason |
 |---|---|---|
-| `FlashSurface`, `FlashSession` | KEEP-CUSTOM | Session state including previous labels, prefill, select mode, and auto-scroll marker. |
+| `FlashSurface`, `FlashSession` | KEEP-CUSTOM | Session state including previous labels, select mode, and auto-scroll marker. |
 | `collectVisibleLines` | KEEP-CUSTOM | Deduplicates and sorts `visibleRanges`; document-specific logic. |
 | `collectAllLines` | KEEP-BUILTIN | Loop over `document.lineCount`/`lineAt`; no abstraction needed. |
 | `columnWidth` | KEEP-CUSTOM | Character-count width clamped to 80 for distance math; `string-width` measures display columns and would change label order. |
@@ -149,14 +149,14 @@ Legend: **REPLACE** = npm package is justified; **KEEP-BUILTIN** = Node/VS Code/
 | `Controller.startScopeFlash` | KEEP-CUSTOM | Calls `vscode.executeSelectionRangeProvider`, flattens parents, and computes scope text. |
 | `Controller.swapSelectionEnds` | KEEP-BUILTIN | Creates a reversed `vscode.Selection`; no library. |
 | `Controller.escape` | KEEP-CUSTOM | Cancels without touching selections; state contract. |
-| `Controller.backspace` | KEEP-CUSTOM | UTF-16 `slice` semantics and prefill reset; special empty-query behavior. |
+| `Controller.backspace` | KEEP-CUSTOM | UTF-16 `slice` semantics and special empty-query behavior. |
 | `Controller.acceptNearest` | KEEP-CUSTOM | Enter-to-nearest policy layered over the label model. |
 | `Controller.backToOrigin` | KEEP-CUSTOM | LIFO history, exact `TextDocument` identity, split refocus, restore/reveal. |
 | `Controller.selectAllHits` | KEEP-CUSTOM | Builds non-overlapping multi-selections from primary hits. |
 | `Controller.debugState` | KEEP-CUSTOM | Test contract assembly across surfaces, decorations, config, and history. |
 | `Controller.dispose` | KEEP-BUILTIN | VS Code disposal and context reset. |
 | `Controller.beginSession` | KEEP-CUSTOM | Initializes the session state machine. |
-| `Controller.startTextFlash` | KEEP-CUSTOM | Selection prefill, printable check, anchor/select-mode rules. |
+| `Controller.startTextFlash` | KEEP-CUSTOM | Empty-query entry, anchor/select-mode rules. |
 | `Controller.startHints` | KEEP-CUSTOM | Mode entry shared by line/word hints. |
 | `Controller.recompute` | KEEP-CUSTOM | Dispatches by mode, applies label reuse, renders, and auto-scrolls. |
 | `Controller.recomputeText` | KEEP-CUSTOM | Multi-surface search plus previous-label persistence. |
@@ -289,7 +289,7 @@ Legend: **REPLACE** = npm package is justified; **KEEP-BUILTIN** = Node/VS Code/
 | Korean query matches three occurrences and jumps | KEEP-CUSTOM | UTF-16/Unicode contract. |
 | typing while flash is off passes through | KEEP-CUSTOM | `type` fallback guarantee. |
 | Escape cancels without touching document/selection | KEEP-CUSTOM | Non-edit safety. |
-| selection-extending jump preserves native anchor | KEEP-CUSTOM | Anchor/prefill semantics. |
+| selection entry starts empty and preserves native anchor | KEEP-CUSTOM | Empty-query entry and anchor semantics. |
 | swap selection ends command | KEEP-CUSTOM | Native selection command. |
 | diff editor jumps only on focused side | KEEP-CUSTOM | Surface resolution contract. |
 | multi-diff resolves visible modified side | KEEP-CUSTOM | `vscode.changes` contract. |
@@ -348,7 +348,7 @@ All flow functions are **KEEP-CUSTOM**: they are independent E2E oracles for ext
 | `drainHistory` | KEEP-CUSTOM | Empties the host-wide origin stack before cases. |
 | `textQueryFlow` | KEEP-CUSTOM | 7 shapes × counts × cursor placements; asserts hits, labels, jump. |
 | `textSelectionFlow` | KEEP-CUSTOM | Forward/backward selection jump. |
-| `prefillFlow` | KEEP-CUSTOM | Selection prefill from each query shape. |
+| `selectionEntryFlow` | KEEP-CUSTOM | Empty query from each query shape/selection. |
 | `multiLinePrefillFlow` | KEEP-CUSTOM | Multi-line selection must not prefill. |
 | `nonPrintablePrefillFlow` | KEEP-CUSTOM | Tab/NUL/control selection must not prefill. |
 | `emptyPrefillFlow` | KEEP-CUSTOM | Empty selection behavior per cursor placement. |
