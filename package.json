@@ -205,7 +205,7 @@
         "lazyvimFlash.koreanChosung": {
           "type": "boolean",
           "default": true,
-          "description": "한글을 초성 키 열로도 매치합니다. 예: gr→한글, grd→한국어, q→값/밥. 매치를 늘릴 다음 초성 키는 라벨에서 제외됩니다."
+          "description": "한글을 초성 키 열로도 매치합니다. 예: gr→한글, grd→한국어, r→값, q→밥. 매치를 늘릴 다음 초성 키는 라벨에서 제외됩니다."
         }
       }
     },
