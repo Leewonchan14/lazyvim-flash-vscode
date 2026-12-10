@@ -895,6 +895,81 @@ describe('feature', () => {
     }
   });
 
+  it('spurious compositionStart does not swallow a latin label jump', async () => {
+    const content = 'flash one\nflash two\n';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      await exec('lazyvimFlash.flash');
+      // VS Code/CDP typing sends compositionStart even for latin input.
+      await exec('compositionStart');
+      await typeText(editor, 'fla');
+
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'fla', 'latin typing after compositionStart must extend the query');
+      assert.equal(state.hits.length, 2);
+      const target = state.hits.find((hit) => hit.line === 0 && hit.start === 0);
+      assert.ok(target, 'expected the first flash label');
+
+      await typeText(editor, target.label);
+
+      state = await debugState();
+      assert.equal(state.phase, 'off', 'label jump must still end flash');
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'latin label jump did not settle after a spurious compositionStart'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('korean composition without compositionEnd jumps on a latin label', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      await exec('lazyvimFlash.flash');
+      await exec('compositionStart');
+
+      await exec('type', { text: 'ㅎ' });
+      await tick();
+      assert.equal((await debugState()).query, 'ㅎ');
+
+      await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
+      await tick();
+      assert.equal((await debugState()).query, '하');
+
+      await exec('replacePreviousChar', { text: '한', replaceCharCnt: 1 });
+      await tick();
+
+      // No compositionEnd: the latin label itself must commit the composition.
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, '한');
+      const target = state.hits.find(
+        (hit) => hit.line === 0 && hit.start === 0 && hit.text === '한'
+      );
+      assert.ok(target, 'composed 한 must have a hit before the label');
+
+      await typeText(editor, target.label);
+
+      state = await debugState();
+      assert.equal(state.phase, 'off', 'label jump must end flash without compositionEnd');
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'korean composition label jump did not settle'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
   it('koreanJamo off falls back to exact matching only', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);

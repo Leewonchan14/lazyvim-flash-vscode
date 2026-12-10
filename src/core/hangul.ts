@@ -156,6 +156,13 @@ const COMPATIBILITY_JAMO = new Map<number, CompatibilityJamo>([
 const SYLLABLE_FIRST = 0xac00;
 const SYLLABLE_LAST = 0xd7a3;
 
+const HANGUL_TEXT = /[\uAC00-\uD7A3\u3131-\u318E]/;
+
+/** True when `text` contains a Hangul syllable or compatibility jamo. */
+export function isHangulText(text: string): boolean {
+  return HANGUL_TEXT.test(text);
+}
+
 interface HangulCell {
   /** Keys produced by this character, in dubeolsik order. */
   keys: string;
