@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { run as runCollected, TestFailuresError, type TestResult } from './harness';
 import './smoke.test';
 import './feature.test';
+import './matrix.test';
 
 interface ReportEntry {
   name: string;

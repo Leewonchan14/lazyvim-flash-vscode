@@ -2,7 +2,7 @@
   "name": "lazyvim-flash-vscode",
   "displayName": "LazyVim Flash",
   "description": "flash.nvim 스타일 flash 점프 — Alt+F 하나로 보이는 텍스트에 라벨을 띄우고 한 글자로 점프, Shift+라벨로 멀티커서",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "leewonchan14",
   "license": "MIT",
   "engines": {
@@ -31,6 +31,41 @@
       {
         "command": "lazyvimFlash.flash",
         "title": "Flash Jump",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.flashSelect",
+        "title": "Flash Select (anchor jump)",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.symbolFlash",
+        "title": "Flash Symbols",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.scopeFlash",
+        "title": "Flash Scope",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.lineHints",
+        "title": "Flash Line Hints",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.wordHints",
+        "title": "Flash Word Hints",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.backToOrigin",
+        "title": "Flash: Back to Origin",
+        "category": "LazyVim Flash"
+      },
+      {
+        "command": "lazyvimFlash.selectAllHits",
+        "title": "Flash: Select All Hits",
         "category": "LazyVim Flash"
       },
       {
@@ -63,6 +98,41 @@
         "command": "lazyvimFlash.flash",
         "key": "alt+f",
         "when": "editorTextFocus || editorFocus || webviewFocus"
+      },
+      {
+        "command": "lazyvimFlash.flashSelect",
+        "key": "alt+s",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.symbolFlash",
+        "key": "alt+t",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.scopeFlash",
+        "key": "alt+shift+t",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.lineHints",
+        "key": "alt+l",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.wordHints",
+        "key": "alt+w",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "lazyvimFlash.backToOrigin",
+        "key": "alt+backspace",
+        "when": "lazyvimFlash.canReturn"
+      },
+      {
+        "command": "lazyvimFlash.selectAllHits",
+        "key": "ctrl+enter",
+        "when": "lazyvimFlash.flashActive"
       },
       {
         "command": "lazyvimFlash.swapSelectionEnds",
@@ -102,6 +172,30 @@
           "type": "boolean",
           "default": true,
           "description": "상태 표시줄에 FLASH 상태 아이템을 표시합니다."
+        },
+        "lazyvimFlash.autoScroll": {
+          "type": "boolean",
+          "default": true,
+          "description": "보이는 매치가 없으면 문서 전체에서 가장 가까운 매치로 스크롤한 뒤 다시 라벨을 표시합니다. 질의값마다 한 번만 스크롤합니다."
+        },
+        "lazyvimFlash.multiWindow": {
+          "type": "boolean",
+          "default": true,
+          "description": "일반 텍스트 탭에서 보이는 모든 텍스트 편집기(서로 다른 URI)의 매치에 전역 라벨을 표시합니다. diff/multi-diff 화면은 단일 편집기로 동작합니다."
+        },
+        "lazyvimFlash.labelReuse": {
+          "type": "boolean",
+          "default": true,
+          "description": "질의가 길어질 때 아직 유효하고 사용되지 않은 라벨은 같은 위치에 유지합니다."
+        },
+        "lazyvimFlash.labelPlacement": {
+          "type": "string",
+          "enum": [
+            "before",
+            "after"
+          ],
+          "default": "before",
+          "description": "라벨 배지를 매치 시작 앞(before) 또는 매치 끝 뒤(after)에 표시합니다."
         }
       }
     }
@@ -114,15 +208,16 @@
     "test:integration": "node tests/integration/run.mjs",
     "test:ui": "node tests/ui/run.mjs",
     "test": "npm run test:unit && npm run test:integration",
-    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.4.0.vsix"
+    "package:vsix": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links --out dist/lazyvim-flash-vscode-0.4.1.vsix"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/vscode": "^1.85.0",
     "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.6.2",
     "esbuild": "^0.25.0",
+    "fast-png": "8.0.0",
     "playwright": "^1.65.2",
-    "typescript": "^5.9.0",
-    "@vscode/vsce": "^3.6.2"
+    "typescript": "^5.9.0"
   }
 }
