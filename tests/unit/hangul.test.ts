@@ -5,7 +5,9 @@ import {
   chosungQuery,
   findChosungHits,
   findJamoHits,
+  isHangulText,
   jamoQuery,
+  stripHangulText,
 } from '../../src/core/hangul.ts';
 import type { TextLine } from '../../src/shared.ts';
 
@@ -16,6 +18,25 @@ function textLines(...texts: string[]): TextLine[] {
 function spans(query: string, text = '한글 값 밥'): Array<[number, number]> {
   return findJamoHits(textLines(text), query).map((hit) => [hit.start, hit.end]);
 }
+
+test('stripHangulText removes Hangul syllables and compatibility jamo', () => {
+  assert.equal(stripHangulText('한글'), '');
+  assert.equal(stripHangulText('ㅎㄱ'), '');
+  assert.equal(stripHangulText('gks한rmf'), 'gksrmf');
+  assert.equal(stripHangulText('aㅎb한c'), 'abc');
+  assert.equal(stripHangulText('flash'), 'flash');
+  assert.equal(stripHangulText('🚀한'), '🚀');
+  assert.equal(stripHangulText(''), '');
+});
+
+test('stripHangulText covers conjoining jamo, extended jamo and halfwidth Hangul', () => {
+  // U+1100 (conjoining kiyeok), U+A960 (extended-A), U+D7B0 (extended-B),
+  // U+FFA1 (halfwidth kiyeok) are Hangul script characters too.
+  assert.equal(stripHangulText('\u1100\uA960\uD7B0\uFFA1'), '');
+  assert.equal(stripHangulText('a\u1100b\uFFA1c'), 'abc');
+  assert.equal(isHangulText('\u1100'), true);
+  assert.equal(isHangulText('a'), false);
+});
 
 test('jamoQuery: dubeolsik prefixes', () => {
   const expected: Array<[string, string]> = [

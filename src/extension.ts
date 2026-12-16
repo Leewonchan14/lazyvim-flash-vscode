@@ -3,7 +3,7 @@ import { readConfig, type FlashConfig } from './config';
 import { labelChars, labelDistance } from './core/labels';
 import { lineStartHits, wordStartHits } from './core/hints';
 import { findExactMatches, isCaseSensitiveQuery } from './core/search';
-import { findChosungHits, findJamoHits, isHangulText } from './core/hangul';
+import { findChosungHits, findJamoHits, stripHangulText } from './core/hangul';
 import {
   scopeHits,
   symbolHits,
@@ -173,12 +173,6 @@ class Controller implements vscode.Disposable {
   private originHistory: OriginEntry[] = [];
   /** Whole-document symbol candidates for the running symbol session. */
   private symbolCandidates: InternalHit[] = [];
-  /** IME state: `compositionStart` was received, no Hangul text yet. */
-  private compositionActive = false;
-  /** Real IME text arrived: `query = base + tail` until it commits. */
-  private composing = false;
-  private compositionBase = '';
-  private compositionTail = '';
   /** Jamo/chosung hit positions from the previous text recompute. */
   private previousKoreanKeys = new Set<string>();
 
@@ -198,80 +192,33 @@ class Controller implements vscode.Disposable {
     const text = args?.text ?? '';
     if (this.phase === 'flash') {
       if (text.length === 0) return undefined;
-      if (this.composing) {
-        if (isHangulText(text)) {
-          this.appendComposition(text);
-          return undefined;
-        }
-        // A non-Hangul character commits the IME text, then acts as ordinary
-        // flash input (label jump, multi-cursor or query extension).
-        this.commitComposition();
-        await this.handleFlashText(text);
-        return undefined;
-      }
-      if (this.compositionActive) {
-        if (isHangulText(text)) {
-          this.beginComposition(text);
-          return undefined;
-        }
-        // `compositionStart` without Hangul text is spurious (VS Code/CDP
-        // typing emits it for latin input): drop it and type normally.
-        this.resetComposition();
-        await this.handleFlashText(text);
-        return undefined;
-      }
-      await this.handleFlashText(text);
+      // Flash is driven by Latin/English keys only (Korean text is searched
+      // through dubeolsik/chosung keys). Hangul input is dropped so an active
+      // Korean IME can never enter the query or touch the document.
+      const printable = stripHangulText(text);
+      if (printable.length === 0) return undefined;
+      await this.handleFlashText(printable);
       return undefined;
     }
     return vscode.commands.executeCommand('default:type', args ?? { text });
   }
 
   async handleCompositionStart(): Promise<unknown> {
-    const session = this.flash;
-    if (this.phase === 'flash' && session) {
-      this.compositionActive = true;
-      this.composing = false;
-      this.compositionBase = session.query;
-      this.compositionTail = '';
-      return undefined;
-    }
+    // Korean IME composition is ignored while flash is active; never forward
+    // it to the document.
+    if (this.phase === 'flash') return undefined;
     return vscode.commands.executeCommand('default:compositionStart');
   }
 
   async handleCompositionEnd(): Promise<unknown> {
-    const session = this.flash;
-    if (this.phase === 'flash' && session) {
-      const wasComposing = this.composing;
-      this.commitComposition();
-      if (wasComposing) this.recompute();
-      return undefined;
-    }
+    if (this.phase === 'flash') return undefined;
     return vscode.commands.executeCommand('default:compositionEnd');
   }
 
   async handleReplacePreviousChar(
     args: { text?: string; replaceCharCnt?: number } | undefined
   ): Promise<unknown> {
-    const session = this.flash;
-    if (this.phase === 'flash' && session) {
-      const text = args?.text ?? '';
-      if (this.composing) {
-        // Inside a composition this rewrites the tail (VSCodeVim-style state
-        // machine); outside one it must never edit the document.
-        const count = Math.max(0, args?.replaceCharCnt ?? 0);
-        const remove = Math.min(count, this.compositionTail.length);
-        const kept =
-          remove > 0 ? this.compositionTail.slice(0, -remove) : this.compositionTail;
-        this.compositionTail = kept + text;
-        session.query = this.compositionBase + this.compositionTail;
-        this.recompute();
-        return undefined;
-      }
-      if (this.compositionActive && isHangulText(text)) {
-        this.beginComposition(text);
-      }
-      return undefined;
-    }
+    if (this.phase === 'flash') return undefined;
     return vscode.commands.executeCommand(
       'default:replacePreviousChar',
       args ?? { text: '', replaceCharCnt: 0 }
@@ -380,17 +327,6 @@ class Controller implements vscode.Disposable {
   backspace(): void {
     const session = this.flash;
     if (this.phase !== 'flash' || !session) return;
-    if (this.composing) {
-      if (this.compositionTail.length > 0) {
-        this.compositionTail = Array.from(this.compositionTail).slice(0, -1).join('');
-        session.query = this.compositionBase + this.compositionTail;
-        this.recompute();
-        return;
-      }
-      this.commitComposition();
-    } else if (this.compositionActive) {
-      this.resetComposition();
-    }
     if (session.mode !== 'text' && session.mode !== 'symbol') return;
     // Removing the last UTF-16 unit is a no-op on an empty query: flash stays
     // alive. Honour JS `slice` semantics for surrogate pairs exactly.
@@ -472,7 +408,6 @@ class Controller implements vscode.Disposable {
     primary.editor.selections = [...unique.values()];
     this.phase = 'off';
     this.flash = null;
-    this.resetComposition();
     this.clearDecorations();
     this.syncUi();
   }
@@ -524,7 +459,6 @@ class Controller implements vscode.Disposable {
   dispose(): void {
     this.flash = null;
     this.phase = 'off';
-    this.resetComposition();
     this.clearDecorations();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.subscriptions.length = 0;
@@ -543,7 +477,6 @@ class Controller implements vscode.Disposable {
     query: string,
     anchor: vscode.Position | null
   ): FlashSession {
-    this.resetComposition();
     this.previousKoreanKeys.clear();
     this.clearDecorations();
     const session: FlashSession = {
@@ -988,7 +921,6 @@ class Controller implements vscode.Disposable {
 
     this.phase = 'off';
     this.flash = null;
-    this.resetComposition();
     this.clearDecorations();
 
     let editor = targetEditor;
@@ -1054,43 +986,7 @@ class Controller implements vscode.Disposable {
     setTimeout(verify, 0);
   }
 
-  /** Start a composition with `text` as its first tail character. */
-  private beginComposition(text: string): void {
-    const session = this.flash;
-    if (!session) return;
-    this.composing = true;
-    this.compositionTail = text;
-    session.query = this.compositionBase + text;
-    this.recompute();
-  }
-
-  /** Append IME text to the tail and mirror it into the query. */
-  private appendComposition(text: string): void {
-    const session = this.flash;
-    if (!session) return;
-    this.compositionTail += text;
-    session.query = this.compositionBase + this.compositionTail;
-    this.recompute();
-  }
-
-  /** Commit the in-flight IME text into the query and clear IME state. */
-  private commitComposition(): void {
-    const session = this.flash;
-    if (session && this.composing) {
-      session.query = this.compositionBase + this.compositionTail;
-    }
-    this.resetComposition();
-  }
-
-  private resetComposition(): void {
-    this.compositionActive = false;
-    this.composing = false;
-    this.compositionBase = '';
-    this.compositionTail = '';
-  }
-
   private cancelFlash(): void {
-    this.resetComposition();
     if (!this.flash) return;
     this.phase = 'off';
     this.flash = null;

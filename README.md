@@ -4,7 +4,7 @@
 
 [flash.nvim](https://github.com/folke/flash.nvim)의 핵심만 옮긴 VS Code flash 점프 확장입니다. 같은 이름의 [Chrome 확장](https://github.com/Leewonchan14/lazyvim-flash-chrome)과 같은 감각을 씁니다.
 
-- **`Alt+F` flash** — 보이는 영역의 텍스트에 hint 라벨을 띄우고, 한 글자로 점프합니다. 선택이 있으면 선택한 텍스트를 검색어로 미리 채웁니다.
+- **`Alt+F` flash** — 보이는 영역의 텍스트에 hint 라벨을 띄우고, 한 글자로 점프합니다. 선택이 있어도 빈 검색어로 시작합니다.
 - **`Alt+S` 선택 모드** — 진입 커서(또는 기존 앵커)에서 목표까지 매번 선택으로 점프합니다.
 - **`Alt+T` 심볼 / `Alt+Shift+T` 스코프** — 문서 심볼과 커서를 감싸는 선택 범위에 라벨을 붙입니다. 심볼 라벨은 대문자라 소문자로 이름을 필터링할 수 있습니다.
 - **`Alt+L` 줄 / `Alt+W` 단어 hint** — 보이는 줄의 첫 비공백 문자, 모든 단어 시작 위치로 점프합니다.
@@ -16,7 +16,7 @@
 - **자동 스크롤** — 보이는 매치가 없으면 문서 전체에서 가장 가까운 매치를 가운데로 스크롤한 뒤 다시 라벨을 붙입니다. 검색어 값마다 한 번만 스크롤합니다.
 - **원점 복귀** — `Alt+Backspace`로 마지막 점프 전 커서/선택으로 돌아갑니다. 반복하면 최근 30개까지 거슬러 갑니다.
 - **`Ctrl+Enter` 전체 선택** — 현재 텍스트 매치를 모두 멀티 선택으로 만듭니다.
-- **한글 IME** — 조합된 한글도 검색어에 그대로 들어갑니다.
+- **한글 검색** — 한글 텍스트는 두벌식·초성 영문 키로 찾습니다(`gks`→한, `gr`→한글). flash 중 한글 입력(IME 조합 포함)은 무시됩니다.
 - **`o` 앵커 교환** — `Alt+O`로 네이티브 선택의 anchor ↔ active를 바꿉니다.
 - **diff 지원** — diff/multi-diff에서 현재 텍스트 편집기를 캡처해 그쪽에서만 라벨/점프합니다.
 - **안전** — flash 중에는 문서를 편집하지 않습니다. 빈 검색어에서 Backspace를 눌러도 flash는 유지되고, `Esc`만 취소합니다. `Esc`는 추가된 멀티커서를 지우지 않습니다.
@@ -44,7 +44,7 @@ code --install-extension lazyvim-flash-vscode-0.5.1.vsix
 
 | 키 | 동작 |
 | --- | --- |
-| `Alt+F` | 텍스트 flash 시작 (선택 텍스트는 검색어로 미리 채움) |
+| `Alt+F` | 텍스트 flash 시작 (어떤 선택 상태에서도 빈 검색어) |
 | `Alt+S` | 선택 모드 flash (앵커 → 목표를 항상 선택) |
 | `Alt+T` | 문서 심볼 라벨 (대문자 라벨, 소문자 이름 필터) |
 | `Alt+Shift+T` | 커서를 감싸는 스코프 라벨 (안쪽부터) |
@@ -62,7 +62,7 @@ code --install-extension lazyvim-flash-vscode-0.5.1.vsix
 
 ### 한글 자모 검색 (두벌식)
 
-한글을 직접 입력하지 않아도 두벌식 키 조합으로 한글 텍스트에 라벨이 뜹니다. `한글`을 기준으로:
+한글 텍스트는 두벌식 영문 키 조합으로 찾습니다. 한글을 직접 입력하지 않아도 됩니다. `한글`을 기준으로:
 
 | 입력 | 매치 |
 | --- | --- |
@@ -73,8 +73,8 @@ code --install-extension lazyvim-flash-vscode-0.5.1.vsix
 
 - 매치는 음절 시작(초성)에서만 시작하고, 질의는 음절 중간에서 끝날 수 있습니다.
 - 다음 입력이 될 키(예: `g` 뒤의 `k`)는 라벨에서 제외되어 점프 대신 질의가 길어집니다.
-- 라틴 소문자는 그대로, 한글 음절/호환 자모는 두벌식 키로 분해합니다. 공백·숫자·문장부호나 raw 대문자가 있으면 자모 경로를 끄고 기존 exact 검색과 Shift+라벨로 동작합니다.
-- IME가 보내는 `compositionStart`/`replacePreviousChar`/`compositionEnd` 조합도 같은 키 스트림으로 정규화합니다.
+- 소문자 라틴 키를 두벌식 키열로 그대로 사용합니다. 공백·숫자·문장부호나 raw 대문자가 있으면 자모 경로를 끄고 기존 exact 검색과 Shift+라벨로 동작합니다.
+- flash 중 한글 입력(IME `compositionStart`/`replacePreviousChar`/`compositionEnd` 조합 포함)은 검색어에 들어가지 않고 무시됩니다. 문서도 편집되지 않습니다.
 - `lazyvimFlash.koreanJamo`를 `false`로 두면 자모 경로 없이 exact 검색만 사용합니다.
 
 ### 한글 초성 검색
@@ -105,8 +105,8 @@ code --install-extension lazyvim-flash-vscode-0.5.1.vsix
 | `lazyvimFlash.multiWindow` | `true` | 일반 텍스트 탭에서 보이는 모든 분할 편집기에 전역 라벨 표시 |
 | `lazyvimFlash.labelReuse` | `true` | 검색어가 길어질 때 살아남은 위치의 이전 라벨 유지 |
 | `lazyvimFlash.labelPlacement` | `before` | 라벨 배지를 매치 시작 앞(`before`) 또는 끝 뒤(`after`)에 표시 |
-| `lazyvimFlash.koreanJamo` | `true` | 한글을 두벌식 자모 접두로 매치하고 IME 조합을 정규화 |
-| `lazyvimFlash.koreanChosung` | `true` | 한글을 초성 키 열로도 매치 (`gr`→`한글`, `r`→`값`, `q`→`밥`) |
+| `lazyvimFlash.koreanJamo` | `true` | 한글을 두벌식 자모 접두로 매치 (`g`→하, `gks`→한). 플래시 중 한글 입력은 무시 |
+| `lazyvimFlash.koreanChosung` | `true` | 한글을 초성 키 열로도 매치 (`gr`→한글, `r`→값, `q`→밥) |
 
 프롬프트 색은 `workbench.colorCustomizations`의 `lazyvimFlash.statusBackground`/`statusForeground`로 바꿀 수 있고, 상태 표시줄은 테마의 warning 색을 따릅니다.
 
@@ -126,7 +126,7 @@ npm run test:ui            # 데스크톱 UI 스크린샷 (Playwright CDP, xdoto
 - 픽스처: `tests/fixtures/sample.ts`
 - E2E: 599개 데이터 기반 matrix + 42개 feature/smoke/selection-entry = **641개** (0 failed)
 - 아티팩트: `tests/integration/artifacts/report.json`, `tests/ui/artifacts/*.png`
-  (`01-launch.png` … `10-origin.png`: flash, 한글, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
+  (`01-launch.png` … `10-origin.png`: flash, 한글 무시·자모 검색, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
 - VS Code 다운로드 캐시: `.vscode-test/` (gitignore)
 
 ## 제한
