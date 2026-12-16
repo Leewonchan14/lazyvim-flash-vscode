@@ -321,28 +321,61 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
-  it('Korean query matches three 한글 occurrences and jumps', async () => {
+  it('Hangul input is ignored in flash mode; dubeolsik keys still search it', async () => {
     const editor = await freshFixture();
     const originalText = editor.document.getText();
 
     await exec('lazyvimFlash.flash');
     await typeText(editor, '한글');
-
-    const state = await debugState();
+    let state = await debugState();
     assert.equal(state.phase, 'flash');
+    assert.equal(state.query, '', 'Hangul must not enter the flash query');
+    assert.deepEqual(state.hits, []);
+    assert.match(state.statusText, /FLASH … · 0/);
+    assert.equal(editor.document.getText(), originalText);
+    assert.equal(editor.selection.isEmpty, true);
+
+    // A mixed chunk drops only the Hangul characters and keeps Latin input.
+    await typeText(editor, '한g');
+    state = await debugState();
+    assert.equal(state.phase, 'flash');
+    assert.equal(state.query, 'g');
+
+    // English dubeolsik keys still find the Korean text.
+    await typeText(editor, 'ks');
+    state = await debugState();
+    assert.equal(state.phase, 'flash');
+    assert.equal(state.query, 'gks');
     assert.equal(state.hits.length, 3);
-    for (const hit of state.hits) assert.equal(hit.text, '한글');
-    assert.match(state.statusText, /한글/);
+    for (const hit of state.hits) assert.equal(hit.text, '한');
+    assert.match(state.statusText, /gks/);
 
     const koreanLine = 6;
     const expectedStart = lineText(editor, koreanLine).indexOf('한글');
     assert.ok(expectedStart >= 0, 'fixture line 6 must contain 한글');
-    assert.equal(state.hits[0].line, koreanLine);
-    assert.equal(state.hits[0].start, expectedStart);
+    const target = state.hits.find(
+      (hit) => hit.line === koreanLine && hit.start === expectedStart
+    );
+    assert.ok(target, 'line 6 한 must be labeled');
 
-    await typeText(editor, state.hits[0].label);
+    await typeText(editor, target.label);
     assert.equal((await debugState()).phase, 'off');
     assertPosition(editor.selection.active, koreanLine, expectedStart);
+
+    // Non-text flash modes ignore Hangul too: symbol search keeps every match.
+    await exec('lazyvimFlash.symbolFlash');
+    let symbolState = await debugState();
+    assert.equal(symbolState.phase, 'flash');
+    assert.equal(symbolState.mode, 'symbol');
+    const symbolCount = symbolState.hits.length;
+    assert.ok(symbolCount > 0, 'fixture exposes symbols');
+    await typeText(editor, '한');
+    symbolState = await debugState();
+    assert.equal(symbolState.phase, 'flash');
+    assert.equal(symbolState.query, '', 'Hangul must not filter symbols');
+    assert.equal(symbolState.hits.length, symbolCount);
+    await escape();
+    assert.equal((await debugState()).phase, 'off');
 
     await ensureOff(editor);
     assertPristine(editor, originalText);
@@ -817,7 +850,7 @@ describe('feature', () => {
     }
   });
 
-  it('korean IME composition rewrites the query instead of accumulating', async () => {
+  it('korean IME composition events are ignored while flash is active', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);
     const dirtyAtEntry = editor.document.isDirty;
@@ -827,29 +860,26 @@ describe('feature', () => {
 
       await exec('type', { text: 'ㅎ' });
       await tick();
-      assert.equal((await debugState()).query, 'ㅎ');
+      assert.equal((await debugState()).query, '');
       assertScratchPristine(editor, content, dirtyAtEntry);
 
       await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
       await tick();
-      assert.equal((await debugState()).query, '하');
+      assert.equal((await debugState()).query, '');
       assertScratchPristine(editor, content, dirtyAtEntry);
 
       await exec('replacePreviousChar', { text: '한', replaceCharCnt: 1 });
       await tick();
-      assert.equal((await debugState()).query, '한');
-      assertScratchPristine(editor, content, dirtyAtEntry);
+      assert.equal((await debugState()).query, '');
 
       await exec('compositionEnd');
       await tick();
 
       const state = await debugState();
       assert.equal(state.phase, 'flash');
-      assert.equal(state.query, '한', 'composed query must not accumulate');
-      assert.ok(
-        state.hits.some((hit) => hit.line === 0 && hit.start === 0 && hit.text === '한'),
-        'composed 한 must have a hit'
-      );
+      assert.equal(state.query, '', 'composed Hangul must not enter the query');
+      assert.deepEqual(state.hits, []);
+      assert.match(state.statusText, /FLASH … · 0/);
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {
       await escape();
@@ -857,7 +887,7 @@ describe('feature', () => {
     }
   });
 
-  it('korean IME composition backspace trims the tail then ends', async () => {
+  it('backspace after ignored IME composition stays alive with an empty query', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);
     const dirtyAtEntry = editor.document.isDirty;
@@ -866,17 +896,19 @@ describe('feature', () => {
       await exec('compositionStart');
       await exec('type', { text: 'ㅎ' });
       await tick();
-      assert.equal((await debugState()).query, 'ㅎ');
+      assert.equal((await debugState()).query, '');
 
       await backspace();
       let state = await debugState();
       assert.equal(state.phase, 'flash');
       assert.equal(state.query, '');
+      assert.deepEqual(state.hits, []);
       assertScratchPristine(editor, content, dirtyAtEntry);
 
       await exec('compositionEnd');
       await tick();
       state = await debugState();
+      assert.equal(state.phase, 'flash');
       assert.equal(state.query, '');
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {
@@ -917,7 +949,7 @@ describe('feature', () => {
     }
   });
 
-  it('korean composition without compositionEnd jumps on a latin label', async () => {
+  it('latin input works after ignored korean composition without compositionEnd', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);
     const dirtyAtEntry = editor.document.isDirty;
@@ -927,23 +959,24 @@ describe('feature', () => {
 
       await exec('type', { text: 'ㅎ' });
       await tick();
-      assert.equal((await debugState()).query, 'ㅎ');
+      assert.equal((await debugState()).query, '');
 
       await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
       await tick();
-      assert.equal((await debugState()).query, '하');
+      assert.equal((await debugState()).query, '');
 
       await exec('replacePreviousChar', { text: '한', replaceCharCnt: 1 });
       await tick();
 
-      // No compositionEnd: the latin label itself must commit the composition.
+      // No compositionEnd: ignored Hangul must not lock out Latin input.
+      await typeText(editor, 'gks');
       let state = await debugState();
       assert.equal(state.phase, 'flash');
-      assert.equal(state.query, '한');
+      assert.equal(state.query, 'gks');
       const target = state.hits.find(
         (hit) => hit.line === 0 && hit.start === 0 && hit.text === '한'
       );
-      assert.ok(target, 'composed 한 must have a hit before the label');
+      assert.ok(target, 'dubeolsik gks must label 한');
 
       await typeText(editor, target.label);
 
@@ -951,7 +984,7 @@ describe('feature', () => {
       assert.equal(state.phase, 'off', 'label jump must end flash without compositionEnd');
       assert.ok(
         await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
-        'korean composition label jump did not settle'
+        'label jump after ignored composition did not settle'
       );
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {

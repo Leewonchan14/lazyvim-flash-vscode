@@ -156,11 +156,21 @@ const COMPATIBILITY_JAMO = new Map<number, CompatibilityJamo>([
 const SYLLABLE_FIRST = 0xac00;
 const SYLLABLE_LAST = 0xd7a3;
 
-const HANGUL_TEXT = /[\uAC00-\uD7A3\u3131-\u318E]/;
+const HANGUL_TEXT = /\p{Script=Hangul}/u;
 
-/** True when `text` contains a Hangul syllable or compatibility jamo. */
+/** True when `text` contains any Hangul script character (syllables, jamo, halfwidth). */
 export function isHangulText(text: string): boolean {
   return HANGUL_TEXT.test(text);
+}
+
+/** Remove every Hangul script character (syllables, jamo blocks, halfwidth). */
+export function stripHangulText(text: string): string {
+  if (!isHangulText(text)) return text;
+  let result = '';
+  for (const character of text) {
+    if (!isHangulText(character)) result += character;
+  }
+  return result;
 }
 
 interface HangulCell {

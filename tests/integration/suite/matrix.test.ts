@@ -870,7 +870,12 @@ async function scopeEmptyFlow(): Promise<void> {
 
 // ------------------------------------- auto-scroll / windows / labels reuse
 
-async function autoScrollFlow(token: string, hitLine: number, enabled: boolean): Promise<void> {
+async function autoScrollFlow(
+  token: string,
+  query: string,
+  hitLine: number,
+  enabled: boolean
+): Promise<void> {
   const content = longDocument(token, hitLine);
   await withScratch(
     content,
@@ -882,7 +887,7 @@ async function autoScrollFlow(token: string, hitLine: number, enabled: boolean):
         await startFlash();
         let current = await state();
         assert.equal(current.autoScroll, enabled);
-        await typeQuery(editor, token);
+        await typeQuery(editor, query);
         current = await state();
 
         if (enabled) {
@@ -901,7 +906,7 @@ async function autoScrollFlow(token: string, hitLine: number, enabled: boolean):
           assertPosition(editor.selection.active, hitLine, 2);
         } else {
           assert.deepEqual(current.hits, [], 'autoScroll=false searches visible lines only');
-          assert.equal(current.query, token);
+          assert.equal(current.query, query);
           const revealed = editor.visibleRanges.some(
             (range) => range.start.line <= hitLine && range.end.line >= hitLine
           );
@@ -1087,8 +1092,13 @@ async function placementFlow(shape: QueryShape, placement: 'before' | 'after'): 
   });
 }
 
-async function reuseFlow(prefix: string, fullToken: string, reuse: boolean): Promise<void> {
-  const content = occurrenceDoc(fullToken, 6);
+async function reuseFlow(
+  prefix: string,
+  fullQuery: string,
+  reuse: boolean,
+  token = fullQuery
+): Promise<void> {
+  const content = occurrenceDoc(token, 6);
   await withScratch(content, async (editor) => {
     const original = editor.document.getText();
     await setFlashSetting('labelReuse', reuse);
@@ -1101,12 +1111,12 @@ async function reuseFlow(prefix: string, fullToken: string, reuse: boolean): Pro
       assert.equal(shortState.hits.length, 6);
       const shortLabels = new Map(shortState.hits.map((hit) => [hitKey(hit), hit.label]));
 
-      await typeQuery(editor, fullToken.slice(prefix.length));
+      await typeQuery(editor, fullQuery.slice(prefix.length));
       const longState = await state();
       assertFlash(longState, 'text');
-      assert.equal(longState.query, fullToken);
+      assert.equal(longState.query, fullQuery);
       assertLabelsUnique(longState.hits);
-      const expected = findOccurrences(content, fullToken);
+      const expected = findOccurrences(content, token);
       assert.equal(longState.hits.length, Math.min(expected.length, labelCap()));
       for (const hit of longState.hits) {
         assert.ok(DEFAULT_CHARSET.includes(hit.label));
@@ -1219,6 +1229,12 @@ async function backspaceFlow(shape: QueryShape, presses: number): Promise<void> 
     if (expectedQuery.length === 0) {
       assert.deepEqual(current.hits, []);
       assert.deepEqual(current.decorations, { match: 0, label: 0, prompt: 1 });
+    } else if (shape.jamo) {
+      // Any prefix of the dubeolsik key stream still hits the token starts.
+      const expected = findOccurrences(content, shape.token);
+      const cap = labelCap();
+      assert.equal(current.hits.length, Math.min(expected.length, cap));
+      if (expected.length <= cap) assertHitSet(current, expected);
     } else if (!loneSurrogate) {
       const expected = findOccurrences(content, expectedQuery);
       const cap = labelCap();
@@ -1939,19 +1955,23 @@ describe('matrix', () => {
       index += 1;
       it(`[AUTO-${String(index).padStart(3, '0')}] ${name}`, fn, { tags: ['matrix'] });
     };
-    const autoTokens = ['needle', '한글', '🚀'];
+    const autoTokens = [
+      { token: 'needle', query: 'needle' },
+      { token: '한글', query: 'gksrmf' },
+      { token: '🚀', query: '🚀' },
+    ] as const;
     const hitLines = [55, 75, 95];
-    for (const token of autoTokens) {
+    for (const { token, query } of autoTokens) {
       for (const hitLine of hitLines) {
         register(`auto-scroll ${token} line${hitLine}`, () =>
-          autoScrollFlow(token, hitLine, true)
+          autoScrollFlow(token, query, hitLine, true)
         );
       }
     }
-    for (const token of autoTokens) {
+    for (const { token, query } of autoTokens) {
       for (const hitLine of hitLines) {
         register(`no auto-scroll ${token} line${hitLine}`, () =>
-          autoScrollFlow(token, hitLine, false)
+          autoScrollFlow(token, query, hitLine, false)
         );
       }
     }
@@ -1985,18 +2005,18 @@ describe('matrix', () => {
       }
     }
 
-    const reusePairs = [
-      ['fl', 'flash'],
-      ['FL', 'FLASH'],
-      ['Fl', 'FlAsH'],
-      ['v4', 'v41'],
-      ['m.', 'm.fx'],
-      ['caf', 'café'],
-      ['한', '한글'],
-    ] as const;
-    for (const [prefix, fullToken] of reusePairs) {
-      register(`label reuse on ${fullToken}`, () => reuseFlow(prefix, fullToken, true));
-      register(`label reuse off ${fullToken}`, () => reuseFlow(prefix, fullToken, false));
+    const reuseCases: ReadonlyArray<{ prefix: string; query: string; token?: string }> = [
+      { prefix: 'fl', query: 'flash' },
+      { prefix: 'FL', query: 'FLASH' },
+      { prefix: 'Fl', query: 'FlAsH' },
+      { prefix: 'v4', query: 'v41' },
+      { prefix: 'm.', query: 'm.fx' },
+      { prefix: 'caf', query: 'café' },
+      { prefix: 'gks', query: 'gksrmf', token: '한글' },
+    ];
+    for (const { prefix, query, token } of reuseCases) {
+      register(`label reuse on ${query}`, () => reuseFlow(prefix, query, true, token));
+      register(`label reuse off ${query}`, () => reuseFlow(prefix, query, false, token));
     }
   }
 

@@ -78,24 +78,29 @@ export interface QueryShape {
   id: string;
   token: string;
   query: string;
+  /** Query reaches `token` through dubeolsik jamo keys (no literal Hangul). */
+  jamo?: boolean;
 }
 
-/** SPEC-v4.1 §7: lower/upper/mixed/digits/punctuation/Korean/emoji. */
+/**
+ * Lower/upper/mixed/digits/punctuation/Korean/emoji. The Korean shape is
+ * searched with dubeolsik keys because flash ignores Hangul input.
+ */
 export const SHAPES: readonly QueryShape[] = [
   { id: 'lower', token: 'flash', query: 'flash' },
   { id: 'upper', token: 'FLASH', query: 'FLASH' },
   { id: 'mixed', token: 'FlAsH', query: 'FlAsH' },
   { id: 'digits', token: 'v41', query: 'v41' },
   { id: 'punct', token: 'm.f', query: 'm.f' },
-  { id: 'korean', token: '한글', query: '한글' },
+  { id: 'korean', token: '한글', query: 'gksrmf', jamo: true },
   { id: 'emoji', token: '🚀', query: '🚀' },
 ];
 
 /** Unicode shapes dedicated to the Korean/Unicode category. */
 export const UNICODE_SHAPES: readonly QueryShape[] = [
-  { id: 'korean-hangul', token: '한글', query: '한글' },
-  { id: 'korean-flash', token: '플래시', query: '플래시' },
-  { id: 'korean-search', token: '검색', query: '검색' },
+  { id: 'korean-hangul', token: '한글', query: 'gksrmf', jamo: true },
+  { id: 'korean-flash', token: '플래시', query: 'vmffotl', jamo: true },
+  { id: 'korean-search', token: '검색', query: 'rjator', jamo: true },
   { id: 'emoji-rocket', token: '🚀', query: '🚀' },
   { id: 'emoji-target', token: '🎯', query: '🎯' },
 ];

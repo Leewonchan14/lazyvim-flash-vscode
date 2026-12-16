@@ -27,8 +27,8 @@ const screenshotNames = [
   '01-launch.png',
   '02-flash-labels.png',
   '03-after-jump.png',
-  '04-korean.png',
-  '05-korean-jump.png',
+  '04-korean-ignored.png',
+  '05-korean-jamo.png',
   '06-selection.png',
   '07-symbols.png',
   '08-line-hints.png',
@@ -288,29 +288,27 @@ async function runCdpScenario(page) {
   }
   await capture(page, '03-after-jump.png', shots);
 
-  // Korean evidence: reopen flash and inject a composed Korean query. If the
-  // CDP injection does not reach the `type` command, skip (the integration
-  // test covers the Korean query path deterministically).
+  // Korean evidence: Hangul input must be ignored while flash is active, and
+  // the same Korean text stays searchable with dubeolsik keys. Playwright's
+  // insertText is best-effort evidence; the integration suite drives
+  // compositionStart/replacePreviousChar deterministically.
   await page.keyboard.press('Alt+f');
   status = await waitForStatusBar(page, 'FLASH … · 0');
   await page.keyboard.insertText('한글');
-  status = await waitForStatusBar(page, '한글', 5_000);
-  if (status.includes('한글')) {
-    console.log('[ui] korean injection accepted');
-    await capture(page, '04-korean.png', shots);
-    if (/· [1-9]/.test(status)) {
-      await page.keyboard.press('a');
-      status = await waitForIdleFlash(page);
-      await capture(page, '05-korean-jump.png', shots);
-      if (!status || !status.includes('FLASH')) {
-        throw new Error(
-          `status bar does not return to FLASH after the Korean jump: ${JSON.stringify(status)}`
-        );
-      }
-    }
-  } else {
-    console.log('[ui] korean injection unavailable (skipped)');
+  await sleep(900);
+  const koreanStatus = await flashStatusBarItemText(page);
+  if (!koreanStatus || koreanStatus.includes('한글') || !koreanStatus.includes('· 0')) {
+    throw new Error(`Hangul entered the flash query: ${JSON.stringify(koreanStatus)}`);
   }
+  await capture(page, '04-korean-ignored.png', shots);
+  await page.keyboard.type('gks', { delay: 150 });
+  status = await waitForStatusBar(page, 'gks', 8_000);
+  if (!status.includes('gks')) {
+    throw new Error(`dubeolsik keys did not search Korean text: ${JSON.stringify(status)}`);
+  }
+  await capture(page, '05-korean-jamo.png', shots);
+  await page.keyboard.press('Escape');
+  await sleep(300);
 
   // Selection mode (Alt+S).
   await page.keyboard.press('Escape');
