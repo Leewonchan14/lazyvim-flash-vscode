@@ -321,64 +321,157 @@ describe('feature', () => {
     assertPristine(editor, originalText);
   });
 
-  it('Hangul input is ignored in flash mode; dubeolsik keys still search it', async () => {
-    const editor = await freshFixture();
-    const originalText = editor.document.getText();
+  it('Hangul input converts to dubeolsik keys and searches Korean text', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, '한');
 
-    await exec('lazyvimFlash.flash');
-    await typeText(editor, '한글');
-    let state = await debugState();
-    assert.equal(state.phase, 'flash');
-    assert.equal(state.query, '', 'Hangul must not enter the flash query');
-    assert.deepEqual(state.hits, []);
-    assert.match(state.statusText, /FLASH … · 0/);
-    assert.equal(editor.document.getText(), originalText);
-    assert.equal(editor.selection.isEmpty, true);
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks');
+      assert.equal(state.hits.length, 1);
+      assert.deepEqual(
+        {
+          line: state.hits[0].line,
+          start: state.hits[0].start,
+          end: state.hits[0].end,
+          text: state.hits[0].text,
+        },
+        { line: 0, start: 0, end: 1, text: '한' }
+      );
+      assert.match(state.statusText, /gks/);
+      assertPosition(editor.selection.active, 0, content.length, 'no jump');
+      assert.equal(editor.selection.isEmpty, true);
+      assertScratchPristine(editor, content, dirtyAtEntry);
 
-    // A mixed chunk drops only the Hangul characters and keeps Latin input.
-    await typeText(editor, '한g');
-    state = await debugState();
-    assert.equal(state.phase, 'flash');
-    assert.equal(state.query, 'g');
+      await escape();
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, '한글');
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gksrmf');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].text, '한글');
+      assert.equal(state.hits[0].line, 0);
+      assert.equal(state.hits[0].start, 0);
+      assert.equal(state.hits[0].end, 2);
+      assertScratchPristine(editor, content, dirtyAtEntry);
 
-    // English dubeolsik keys still find the Korean text.
-    await typeText(editor, 'ks');
-    state = await debugState();
-    assert.equal(state.phase, 'flash');
-    assert.equal(state.query, 'gks');
-    assert.equal(state.hits.length, 3);
-    for (const hit of state.hits) assert.equal(hit.text, '한');
-    assert.match(state.statusText, /gks/);
+      // A mixed chunk converts Hangul and keeps Latin in place.
+      await escape();
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, '한g');
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gksg');
+      assert.deepEqual(state.hits, []);
+      assertPosition(editor.selection.active, 0, content.length, 'mixed chunk must not jump');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
 
-    const koreanLine = 6;
-    const expectedStart = lineText(editor, koreanLine).indexOf('한글');
-    assert.ok(expectedStart >= 0, 'fixture line 6 must contain 한글');
-    const target = state.hits.find(
-      (hit) => hit.line === koreanLine && hit.start === expectedStart
-    );
-    assert.ok(target, 'line 6 한 must be labeled');
+  it('multi-key Hangul conversion never jumps to a label', async () => {
+    const content = '한 '.repeat(26);
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, '한');
 
-    await typeText(editor, target.label);
-    assert.equal((await debugState()).phase, 'off');
-    assertPosition(editor.selection.active, koreanLine, expectedStart);
+      const state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks');
+      assert.equal(state.hits.length, 26);
+      for (const hit of state.hits) assert.equal(hit.text, '한');
+      assertPosition(
+        editor.selection.active,
+        0,
+        content.length,
+        'multi-key conversion must not jump'
+      );
+      assert.equal(editor.selection.isEmpty, true);
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
 
-    // Non-text flash modes ignore Hangul too: symbol search keeps every match.
-    await exec('lazyvimFlash.symbolFlash');
-    let symbolState = await debugState();
-    assert.equal(symbolState.phase, 'flash');
-    assert.equal(symbolState.mode, 'symbol');
-    const symbolCount = symbolState.hits.length;
-    assert.ok(symbolCount > 0, 'fixture exposes symbols');
-    await typeText(editor, '한');
-    symbolState = await debugState();
-    assert.equal(symbolState.phase, 'flash');
-    assert.equal(symbolState.query, '', 'Hangul must not filter symbols');
-    assert.equal(symbolState.hits.length, symbolCount);
-    await escape();
-    assert.equal((await debugState()).phase, 'off');
+  it('compatibility jamo ㅁ jumps to label a after a Korean query', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].label, 'a');
 
-    await ensureOff(editor);
-    assertPristine(editor, originalText);
+      await typeText(editor, 'ㅁ');
+
+      state = await debugState();
+      assert.equal(state.phase, 'off');
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'ㅁ label jump did not settle on 한'
+      );
+      assert.equal(editor.selection.isEmpty, true);
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('lone-jamo composition that matches a label is pending until compositionEnd', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+
+      await exec('compositionStart');
+      await exec('type', { text: 'ㅁ' });
+      await tick();
+
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks', 'pending jamo must keep the query');
+      assert.equal(state.hits.length, 1, 'pending jamo must keep the hits');
+      assertPosition(editor.selection.active, 0, content.length, 'pending jamo must not jump');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await exec('compositionEnd');
+      await tick();
+
+      state = await debugState();
+      assert.equal(state.phase, 'off');
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'committed ㅁ label jump did not settle on 한'
+      );
+      assert.equal(editor.selection.isEmpty, true);
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
   });
 
   it('typing while flash is off passes through to the editor', async () => {
@@ -850,36 +943,55 @@ describe('feature', () => {
     }
   });
 
-  it('korean IME composition events are ignored while flash is active', async () => {
+  it('korean IME composition mirrors dubeolsik keys in the query without jumping', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);
     const dirtyAtEntry = editor.document.isDirty;
     try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
       await exec('lazyvimFlash.flash');
       await exec('compositionStart');
 
       await exec('type', { text: 'ㅎ' });
       await tick();
-      assert.equal((await debugState()).query, '');
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'g');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].text, '한');
+      assertPosition(editor.selection.active, 0, content.length, 'composing must not jump');
       assertScratchPristine(editor, content, dirtyAtEntry);
 
       await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
       await tick();
-      assert.equal((await debugState()).query, '');
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gk');
       assertScratchPristine(editor, content, dirtyAtEntry);
 
       await exec('replacePreviousChar', { text: '한', replaceCharCnt: 1 });
       await tick();
-      assert.equal((await debugState()).query, '');
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].text, '한');
+      assertPosition(editor.selection.active, 0, content.length, 'composing must not jump');
 
       await exec('compositionEnd');
       await tick();
-
-      const state = await debugState();
+      state = await debugState();
       assert.equal(state.phase, 'flash');
-      assert.equal(state.query, '', 'composed Hangul must not enter the query');
-      assert.deepEqual(state.hits, []);
-      assert.match(state.statusText, /FLASH … · 0/);
+      assert.equal(state.query, 'gks');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].text, '한');
+      assertPosition(
+        editor.selection.active,
+        0,
+        content.length,
+        'committed composition must not jump'
+      );
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {
       await escape();
@@ -887,7 +999,7 @@ describe('feature', () => {
     }
   });
 
-  it('backspace after ignored IME composition stays alive with an empty query', async () => {
+  it('backspace during korean IME composition empties the query and stays alive', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);
     const dirtyAtEntry = editor.document.isDirty;
@@ -896,10 +1008,12 @@ describe('feature', () => {
       await exec('compositionStart');
       await exec('type', { text: 'ㅎ' });
       await tick();
-      assert.equal((await debugState()).query, '');
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'g');
 
       await backspace();
-      let state = await debugState();
+      state = await debugState();
       assert.equal(state.phase, 'flash');
       assert.equal(state.query, '');
       assert.deepEqual(state.hits, []);
@@ -910,6 +1024,7 @@ describe('feature', () => {
       state = await debugState();
       assert.equal(state.phase, 'flash');
       assert.equal(state.query, '');
+      assert.deepEqual(state.hits, []);
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {
       await escape();
@@ -949,7 +1064,7 @@ describe('feature', () => {
     }
   });
 
-  it('latin input works after ignored korean composition without compositionEnd', async () => {
+  it('latin label jump commits korean composition without compositionEnd', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);
     const dirtyAtEntry = editor.document.isDirty;
@@ -959,37 +1074,197 @@ describe('feature', () => {
 
       await exec('type', { text: 'ㅎ' });
       await tick();
-      assert.equal((await debugState()).query, '');
-
       await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
       await tick();
-      assert.equal((await debugState()).query, '');
-
       await exec('replacePreviousChar', { text: '한', replaceCharCnt: 1 });
       await tick();
 
-      // No compositionEnd: ignored Hangul must not lock out Latin input.
-      await typeText(editor, 'gks');
       let state = await debugState();
       assert.equal(state.phase, 'flash');
       assert.equal(state.query, 'gks');
       const target = state.hits.find(
         (hit) => hit.line === 0 && hit.start === 0 && hit.text === '한'
       );
-      assert.ok(target, 'dubeolsik gks must label 한');
+      assert.ok(target, 'composing 한 must be labeled before the latin input');
 
+      // No compositionEnd: the latin label commits the composition and jumps.
       await typeText(editor, target.label);
 
       state = await debugState();
-      assert.equal(state.phase, 'off', 'label jump must end flash without compositionEnd');
+      assert.equal(state.phase, 'off', 'latin label must end flash without compositionEnd');
       assert.ok(
         await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
-        'label jump after ignored composition did not settle'
+        'composition-committing label jump did not settle'
       );
+      assert.equal(editor.selection.isEmpty, true);
       assertScratchPristine(editor, content, dirtyAtEntry);
     } finally {
       await escape();
       await closeActiveEditor();
+    }
+  });
+
+  it('label-conflicting composition jamo is pending until the syllable grows', async () => {
+    const content = '한 한 한 글';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks');
+      assert.equal(state.hits.length, 3);
+      assert.ok(
+        state.hits.some((hit) => hit.label === 'd'),
+        'expected label d among the three 한 hits'
+      );
+
+      await exec('compositionStart');
+      await exec('type', { text: 'ㅇ' });
+      await tick();
+
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gks', 'pending jamo must keep the query');
+      assert.equal(state.hits.length, 3, 'pending jamo must keep the hits');
+      assertPosition(editor.selection.active, 0, content.length, 'pending jamo must not jump');
+
+      await exec('replacePreviousChar', { text: '아', replaceCharCnt: 1 });
+      await tick();
+
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gksdk');
+      assert.deepEqual(state.hits, []);
+
+      await exec('compositionEnd');
+      await tick();
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gksdk');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('korean IME composition of 까 mirrors uppercase dubeolsik keys', async () => {
+    const content = '까 있어';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await exec('compositionStart');
+
+      await exec('type', { text: 'ㄲ' });
+      await tick();
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'R');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].text, '까');
+      assertPosition(editor.selection.active, 0, content.length, 'composing ㄲ must not jump');
+
+      await exec('replacePreviousChar', { text: '까', replaceCharCnt: 1 });
+      await tick();
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'Rk');
+      assert.equal(state.hits.length, 1);
+      assert.deepEqual(
+        {
+          line: state.hits[0].line,
+          start: state.hits[0].start,
+          end: state.hits[0].end,
+          text: state.hits[0].text,
+        },
+        { line: 0, start: 0, end: 1, text: '까' }
+      );
+      assertPosition(editor.selection.active, 0, content.length, 'composing 까 must not jump');
+
+      await exec('compositionEnd');
+      await tick();
+      state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'Rk');
+      assert.equal(state.hits.length, 1);
+      assert.equal(state.hits[0].text, '까');
+      assertPosition(editor.selection.active, 0, content.length, 'committed 까 must not jump');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('uppercase dubeolsik keys dlTdj match 있어 without jumping', async () => {
+    const content = '까 있어';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'dlTdj');
+
+      const state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'dlTdj');
+      assert.equal(state.hits.length, 1);
+      assert.deepEqual(
+        {
+          line: state.hits[0].line,
+          start: state.hits[0].start,
+          end: state.hits[0].end,
+          text: state.hits[0].text,
+        },
+        { line: 0, start: 2, end: 4, text: '있어' }
+      );
+      assertPosition(
+        editor.selection.active,
+        0,
+        content.length,
+        'uppercase jamo query must not jump'
+      );
+      assert.equal(editor.selection.isEmpty, true);
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('symbol mode converts Hangul input to a dubeolsik filter', async () => {
+    const editor = await freshFixture();
+    const originalText = editor.document.getText();
+    try {
+      await exec('lazyvimFlash.symbolFlash');
+      await tick(300);
+      let state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.mode, 'symbol');
+      const symbolCount = state.hits.length;
+      assert.ok(symbolCount > 0, 'fixture exposes symbols');
+
+      await typeText(editor, '한');
+      state = await debugState();
+      assert.equal(state.phase, 'flash', 'symbol flash must stay active');
+      assert.equal(state.mode, 'symbol');
+      assert.equal(state.query, 'gks', 'Hangul must convert to dubeolsik symbol filter');
+      for (const hit of state.hits) {
+        assert.ok(hit.text.toLowerCase().includes('gks'));
+      }
+      assertPristine(editor, originalText);
+    } finally {
+      await escape();
+      await ensureOff(editor);
     }
   });
 
