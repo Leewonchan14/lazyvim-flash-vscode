@@ -3,7 +3,7 @@ import { readConfig, type FlashConfig } from './config';
 import { labelChars, labelDistance } from './core/labels';
 import { lineStartHits, wordStartHits } from './core/hints';
 import { findExactMatches, isCaseSensitiveQuery } from './core/search';
-import { findChosungHits, findJamoHits, stripHangulText } from './core/hangul';
+import { findChosungHits, findJamoHits, hangulToKeys, isHangulText } from './core/hangul';
 import {
   scopeHits,
   symbolHits,
@@ -173,6 +173,14 @@ class Controller implements vscode.Disposable {
   private originHistory: OriginEntry[] = [];
   /** Whole-document symbol candidates for the running symbol session. */
   private symbolCandidates: InternalHit[] = [];
+  /** IME state: `compositionStart` was received, no Hangul text yet. */
+  private compositionActive = false;
+  /** Real IME text arrived: `query = base + tail` until it commits. */
+  private composing = false;
+  private compositionBase = '';
+  private compositionTail = '';
+  /** Single-key composition tail held back because it matches a label. */
+  private pendingCompositionKey: string | null = null;
   /** Jamo/chosung hit positions from the previous text recompute. */
   private previousKoreanKeys = new Set<string>();
 
@@ -192,33 +200,85 @@ class Controller implements vscode.Disposable {
     const text = args?.text ?? '';
     if (this.phase === 'flash') {
       if (text.length === 0) return undefined;
-      // Flash is driven by Latin/English keys only (Korean text is searched
-      // through dubeolsik/chosung keys). Hangul input is dropped so an active
-      // Korean IME can never enter the query or touch the document.
-      const printable = stripHangulText(text);
-      if (printable.length === 0) return undefined;
-      await this.handleFlashText(printable);
+      if (this.composing) {
+        if (isHangulText(text)) {
+          this.compositionTail += text;
+          this.applyCompositionTail();
+          return undefined;
+        }
+        // A non-Hangul character commits the IME text, then acts as ordinary
+        // flash input (label jump, multi-cursor or query extension).
+        this.commitComposition();
+        const keys = hangulToKeys(text);
+        if (keys.length > 0) await this.handleFlashText(keys);
+        return undefined;
+      }
+      if (this.compositionActive) {
+        if (isHangulText(text)) {
+          this.beginComposition(text);
+          return undefined;
+        }
+        // `compositionStart` without Hangul text is spurious (VS Code/CDP
+        // typing emits it for latin input): drop it and type normally.
+        this.resetComposition();
+      }
+      const keys = hangulToKeys(text);
+      if (keys.length === 0) return undefined;
+      await this.handleFlashText(keys);
       return undefined;
     }
     return vscode.commands.executeCommand('default:type', args ?? { text });
   }
 
   async handleCompositionStart(): Promise<unknown> {
-    // Korean IME composition is ignored while flash is active; never forward
-    // it to the document.
-    if (this.phase === 'flash') return undefined;
+    if (this.phase === 'flash' && this.flash) {
+      this.compositionActive = true;
+      this.composing = false;
+      this.compositionBase = this.flash.query;
+      this.compositionTail = '';
+      this.pendingCompositionKey = null;
+      return undefined;
+    }
     return vscode.commands.executeCommand('default:compositionStart');
   }
 
   async handleCompositionEnd(): Promise<unknown> {
-    if (this.phase === 'flash') return undefined;
+    if (this.phase === 'flash' && this.flash) {
+      if (this.composing) {
+        if (this.pendingCompositionKey !== null) {
+          const key = this.pendingCompositionKey;
+          this.resetComposition();
+          await this.handleFlashText(key);
+          return undefined;
+        }
+        this.commitComposition();
+        return undefined;
+      }
+      this.resetComposition();
+      return undefined;
+    }
     return vscode.commands.executeCommand('default:compositionEnd');
   }
 
   async handleReplacePreviousChar(
     args: { text?: string; replaceCharCnt?: number } | undefined
   ): Promise<unknown> {
-    if (this.phase === 'flash') return undefined;
+    if (this.phase === 'flash' && this.flash) {
+      const text = args?.text ?? '';
+      if (this.composing) {
+        const count = Math.max(0, args?.replaceCharCnt ?? 0);
+        const remove = Math.min(count, this.compositionTail.length);
+        const kept =
+          remove > 0 ? this.compositionTail.slice(0, -remove) : this.compositionTail;
+        this.compositionTail = kept + text;
+        this.applyCompositionTail();
+        return undefined;
+      }
+      if (this.compositionActive && isHangulText(text)) {
+        this.beginComposition(text);
+      }
+      return undefined;
+    }
     return vscode.commands.executeCommand(
       'default:replacePreviousChar',
       args ?? { text: '', replaceCharCnt: 0 }
@@ -327,6 +387,16 @@ class Controller implements vscode.Disposable {
   backspace(): void {
     const session = this.flash;
     if (this.phase !== 'flash' || !session) return;
+    if (this.composing) {
+      if (this.compositionTail.length > 0) {
+        this.compositionTail = Array.from(this.compositionTail).slice(0, -1).join('');
+        this.applyCompositionTail();
+        return;
+      }
+      this.commitComposition();
+    } else if (this.compositionActive) {
+      this.resetComposition();
+    }
     if (session.mode !== 'text' && session.mode !== 'symbol') return;
     // Removing the last UTF-16 unit is a no-op on an empty query: flash stays
     // alive. Honour JS `slice` semantics for surrogate pairs exactly.
@@ -408,6 +478,7 @@ class Controller implements vscode.Disposable {
     primary.editor.selections = [...unique.values()];
     this.phase = 'off';
     this.flash = null;
+    this.resetComposition();
     this.clearDecorations();
     this.syncUi();
   }
@@ -459,6 +530,7 @@ class Controller implements vscode.Disposable {
   dispose(): void {
     this.flash = null;
     this.phase = 'off';
+    this.resetComposition();
     this.clearDecorations();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.subscriptions.length = 0;
@@ -477,6 +549,7 @@ class Controller implements vscode.Disposable {
     query: string,
     anchor: vscode.Position | null
   ): FlashSession {
+    this.resetComposition();
     this.previousKoreanKeys.clear();
     this.clearDecorations();
     const session: FlashSession = {
@@ -921,6 +994,7 @@ class Controller implements vscode.Disposable {
 
     this.phase = 'off';
     this.flash = null;
+    this.resetComposition();
     this.clearDecorations();
 
     let editor = targetEditor;
@@ -986,7 +1060,62 @@ class Controller implements vscode.Disposable {
     setTimeout(verify, 0);
   }
 
+  /** Start a composition with `text` as its first tail character. */
+  private beginComposition(text: string): void {
+    const session = this.flash;
+    if (!session) return;
+    this.composing = true;
+    this.pendingCompositionKey = null;
+    this.compositionTail = text;
+    this.applyCompositionTail();
+  }
+
+  /** Mirror `compositionBase + hangulToKeys(tail)` into the query. */
+  private applyCompositionTail(): void {
+    const session = this.flash;
+    if (!session) return;
+    const keys = hangulToKeys(this.compositionTail);
+    if (keys.length === 1 && this.findLabel(session, keys) !== undefined) {
+      // A lone jamo matching a current label may be a label selection; hold it
+      // until the composition commits or grows into a larger syllable.
+      this.pendingCompositionKey = keys;
+      if (session.query !== this.compositionBase) {
+        session.query = this.compositionBase;
+        this.recompute();
+      }
+      return;
+    }
+    this.pendingCompositionKey = null;
+    const next = this.compositionBase + keys;
+    if (session.query !== next) {
+      session.query = next;
+      this.recompute();
+    }
+  }
+
+  /** Commit the in-flight IME text into the query and clear IME state. */
+  private commitComposition(): void {
+    const session = this.flash;
+    if (session && this.composing) {
+      const next = this.compositionBase + hangulToKeys(this.compositionTail);
+      if (session.query !== next) {
+        session.query = next;
+        this.recompute();
+      }
+    }
+    this.resetComposition();
+  }
+
+  private resetComposition(): void {
+    this.compositionActive = false;
+    this.composing = false;
+    this.compositionBase = '';
+    this.compositionTail = '';
+    this.pendingCompositionKey = null;
+  }
+
   private cancelFlash(): void {
+    this.resetComposition();
     if (!this.flash) return;
     this.phase = 'off';
     this.flash = null;

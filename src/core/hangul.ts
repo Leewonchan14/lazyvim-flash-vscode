@@ -163,12 +163,23 @@ export function isHangulText(text: string): boolean {
   return HANGUL_TEXT.test(text);
 }
 
-/** Remove every Hangul script character (syllables, jamo blocks, halfwidth). */
-export function stripHangulText(text: string): string {
-  if (!isHangulText(text)) return text;
+/**
+ * Convert Hangul syllables and compatibility jamo to their dubeolsik key
+ * sequences. Other Hangul script characters (conjoining, extended, halfwidth)
+ * are dropped; every other character passes through unchanged.
+ */
+export function hangulToKeys(text: string): string {
   let result = '';
   for (const character of text) {
-    if (!isHangulText(character)) result += character;
+    const codePoint = character.codePointAt(0);
+    if (codePoint === undefined) continue;
+    const cell = hangulCell(codePoint);
+    if (cell) {
+      result += cell.keys;
+      continue;
+    }
+    if (isHangulText(character)) continue;
+    result += character;
   }
   return result;
 }
@@ -195,12 +206,23 @@ function hangulCell(codePoint: number): HangulCell | null {
   return COMPATIBILITY_JAMO.get(codePoint) ?? null;
 }
 
+/** Uppercase dubeolsik keys that appear in the initial/medial/final tables. */
+const SHIFTED_JAMO_KEYS: ReadonlySet<string> = new Set([
+  'R',
+  'E',
+  'Q',
+  'T',
+  'W',
+  'O',
+  'P',
+]);
+
 /**
  * Normalize a raw flash query to a dubeolsik key stream.
  *
  * Hangul syllables and compatibility jamo are decomposed; lowercase Latin
- * `[a-z]` passes through. Anything else (including raw uppercase Latin, which
- * keeps Shift+label multicursor behavior) disables the jamo path -> null.
+ * `[a-z]` passes through, as do uppercase dubeolsik keys (Shifted consonants
+ * and vowels). Any other uppercase Latin disables the jamo path -> null.
  */
 export function jamoQuery(query: string): string | null {
   if (query.length === 0) return null;
@@ -212,6 +234,11 @@ export function jamoQuery(query: string): string | null {
       keys += character;
       continue;
     }
+    if (codePoint >= 0x41 && codePoint <= 0x5a) {
+      if (!SHIFTED_JAMO_KEYS.has(character)) return null;
+      keys += character;
+      continue;
+    }
     const cell = hangulCell(codePoint);
     if (!cell) return null;
     keys += cell.keys;
@@ -219,7 +246,7 @@ export function jamoQuery(query: string): string | null {
   return keys.length > 0 ? keys : null;
 }
 
-/** Initial-consonant keys; lowercase membership gates chosung queries. */
+/** Initial-consonant keys; Latin membership gates chosung queries. */
 const CHOSUNG_KEY_SET: ReadonlySet<string> = new Set(INITIAL_KEYS);
 
 /**
@@ -236,9 +263,10 @@ function syllableChosungKey(codePoint: number): string {
  *
  * Hangul syllables contribute one initial-consonant key; compatibility
  * consonants contribute their dubeolsik keys (compound jamo two keys, e.g.
- * ㄳ -> `rt`). Only lowercase Latin from the initial-consonant key set passes.
- * Compatibility vowels, medial-vowel keys (`k`, `l`, ...), raw uppercase,
- * digits, whitespace and punctuation disable the path -> null.
+ * ㄳ -> `rt`). Only Latin from the initial-consonant key set passes (lowercase
+ * or uppercase). Compatibility vowels, medial-vowel keys (`k`, `l`, ...),
+ * other uppercase Latin, digits, whitespace and punctuation disable the path
+ * -> null.
  */
 export function chosungQuery(query: string): string | null {
   if (query.length === 0) return null;
@@ -247,6 +275,11 @@ export function chosungQuery(query: string): string | null {
     const codePoint = character.codePointAt(0);
     if (codePoint === undefined) return null;
     if (codePoint >= 0x61 && codePoint <= 0x7a) {
+      if (!CHOSUNG_KEY_SET.has(character)) return null;
+      keys += character;
+      continue;
+    }
+    if (codePoint >= 0x41 && codePoint <= 0x5a) {
       if (!CHOSUNG_KEY_SET.has(character)) return null;
       keys += character;
       continue;
