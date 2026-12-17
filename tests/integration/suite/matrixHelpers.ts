@@ -84,7 +84,8 @@ export interface QueryShape {
 
 /**
  * Lower/upper/mixed/digits/punctuation/Korean/emoji. The Korean shape is
- * searched with dubeolsik keys because flash ignores Hangul input.
+ * searched with dubeolsik keys; typing the Hangul text directly converts to
+ * those same keys.
  */
 export const SHAPES: readonly QueryShape[] = [
   { id: 'lower', token: 'flash', query: 'flash' },
