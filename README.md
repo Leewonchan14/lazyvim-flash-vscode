@@ -73,7 +73,7 @@ code --install-extension lazyvim-flash-vscode-0.5.2.vsix
 
 - 매치는 음절 시작(초성)에서만 시작하고, 질의는 음절 중간에서 끝날 수 있습니다.
 - 다음 입력이 될 키(예: `g` 뒤의 `k`)는 라벨에서 제외되어 점프 대신 질의가 길어집니다.
-- 소문자 라틴 키를 두벌식 키열로 그대로 사용합니다. 공백·숫자·문장부호나 raw 대문자가 있으면 자모 경로를 끄고 기존 exact 검색과 Shift+라벨로 동작합니다.
+- 소문자 라틴 키를 두벌식 키열로 그대로 사용합니다. 공백·숫자·문장부호나 대문자 두벌식 키(`R`/`E`/`Q`/`T`/`W`/`O`/`P`)가 아닌 대문자 라틴이 있으면 자모 경로를 끄고 기존 exact 검색과 Shift+라벨로 동작합니다.
 - flash 중 한글을 직접 입력하면 두벌식 영문 키열로 변환되어 일반 영문 입력과 똑같이 처리됩니다(`한`→`gks`, `한글`→`gksrmf`, `ㅁ`→`a`). 변환 결과가 1글자면 단일 문자 규칙을 타서 활성 라벨이면 점프하고(`ㅁ`→`a`, `ㅎ`→`g`), 2글자 이상이면 라벨 검사를 건너뛰고 검색어에 통째로 붙습니다.
 - IME 조합(`compositionStart`/`replacePreviousChar`/`compositionEnd`) 중에는 검색어만 조합 시작 전 검색어 + 조합 중인 키열(`base + 키열`)로 갱신되고, **라벨 점프가 일어나지 않습니다.** 조합 중인 키열이 1글자이고 현재 라벨과 겹치면 그 라벨 선택일 수 있으므로 보류하며, 음절로 자라면 보류를 풀고 검색어로 이어집니다. 단독 호환 자모(`ㅁ`)가 조합으로 커밋되면 그 라벨을 선택합니다. 조합 밖에서 입력한 단독 호환 자모(`ㅁ`)도 라벨 선택으로 소비됩니다.
 - 문서는 어떤 경우에도 편집되지 않습니다.
@@ -127,7 +127,7 @@ npm run test:ui            # 데스크톱 UI 스크린샷 (Playwright CDP, xdoto
 ```
 
 - 픽스처: `tests/fixtures/sample.ts`
-- E2E: 599개 데이터 기반 matrix + 42개 feature/smoke/selection-entry = **641개** (0 failed)
+- E2E: 599개 데이터 기반 matrix + 49개 feature/smoke/selection-entry = **648개** (0 failed)
 - 아티팩트: `tests/integration/artifacts/report.json`, `tests/ui/artifacts/*.png`
   (`01-launch.png` … `10-origin.png`: flash, 한글 입력 변환·자모 검색, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
 - VS Code 다운로드 캐시: `.vscode-test/` (gitignore)
