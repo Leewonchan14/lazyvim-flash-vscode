@@ -16,7 +16,7 @@
 - **자동 스크롤** — 보이는 매치가 없으면 문서 전체에서 가장 가까운 매치를 가운데로 스크롤한 뒤 다시 라벨을 붙입니다. 검색어 값마다 한 번만 스크롤합니다.
 - **원점 복귀** — `Alt+Backspace`로 마지막 점프 전 커서/선택으로 돌아갑니다. 반복하면 최근 30개까지 거슬러 갑니다.
 - **`Ctrl+Enter` 전체 선택** — 현재 텍스트 매치를 모두 멀티 선택으로 만듭니다.
-- **한글 검색** — 한글 텍스트는 두벌식·초성 영문 키로 찾습니다(`gks`→한, `gr`→한글). flash 중 한글 입력(IME 조합 포함)은 무시됩니다.
+- **한글 검색** — 한글 텍스트는 두벌식·초성 영문 키로 찾습니다(`gks`→한, `gr`→한글). flash 중 한글을 직접 입력하면 두벌식 영문 키열로 변환됩니다(`한`→`gks`, `ㅁ`→`a` 라벨 선택).
 - **`o` 앵커 교환** — `Alt+O`로 네이티브 선택의 anchor ↔ active를 바꿉니다.
 - **diff 지원** — diff/multi-diff에서 현재 텍스트 편집기를 캡처해 그쪽에서만 라벨/점프합니다.
 - **안전** — flash 중에는 문서를 편집하지 않습니다. 빈 검색어에서 Backspace를 눌러도 flash는 유지되고, `Esc`만 취소합니다. `Esc`는 추가된 멀티커서를 지우지 않습니다.
@@ -74,7 +74,9 @@ code --install-extension lazyvim-flash-vscode-0.5.2.vsix
 - 매치는 음절 시작(초성)에서만 시작하고, 질의는 음절 중간에서 끝날 수 있습니다.
 - 다음 입력이 될 키(예: `g` 뒤의 `k`)는 라벨에서 제외되어 점프 대신 질의가 길어집니다.
 - 소문자 라틴 키를 두벌식 키열로 그대로 사용합니다. 공백·숫자·문장부호나 raw 대문자가 있으면 자모 경로를 끄고 기존 exact 검색과 Shift+라벨로 동작합니다.
-- flash 중 한글 입력(IME `compositionStart`/`replacePreviousChar`/`compositionEnd` 조합 포함)은 검색어에 들어가지 않고 무시됩니다. 문서도 편집되지 않습니다.
+- flash 중 한글을 직접 입력하면 두벌식 영문 키열로 변환되어 일반 영문 입력과 똑같이 처리됩니다(`한`→`gks`, `한글`→`gksrmf`, `ㅁ`→`a`). 변환 결과가 1글자면 단일 문자 규칙을 타서 활성 라벨이면 점프하고(`ㅁ`→`a`, `ㅎ`→`g`), 2글자 이상이면 라벨 검사를 건너뛰고 검색어에 통째로 붙습니다.
+- IME 조합(`compositionStart`/`replacePreviousChar`/`compositionEnd`) 중에는 검색어만 조합 시작 전 검색어 + 조합 중인 키열(`base + 키열`)로 갱신되고, **라벨 점프가 일어나지 않습니다.** 조합 중인 키열이 1글자이고 현재 라벨과 겹치면 그 라벨 선택일 수 있으므로 보류하며, 음절로 자라면 보류를 풀고 검색어로 이어집니다. 단독 호환 자모(`ㅁ`)가 조합으로 커밋되면 그 라벨을 선택합니다. 조합 밖에서 입력한 단독 호환 자모(`ㅁ`)도 라벨 선택으로 소비됩니다.
+- 문서는 어떤 경우에도 편집되지 않습니다.
 - `lazyvimFlash.koreanJamo`를 `false`로 두면 자모 경로 없이 exact 검색만 사용합니다.
 
 ### 한글 초성 검색
@@ -92,6 +94,7 @@ code --install-extension lazyvim-flash-vscode-0.5.2.vsix
 - 초성 매치는 음절 시작에서만 시작하고, 다음 초성이 이어지는 동안 질의가 길어집니다. `한글`에서 `g`를 누르면 `한`만 매치되고 `r`은 라벨에서 제외되어 `gr` 확장으로 이어집니다.
 - exact 검색과 전체 두벌식 키(자모) 매치가 같은 위치에서 우선하며, 초성은 그 뒤를 채웁니다. `gks`/`gksrmf` 동작은 그대로입니다.
 - 호환 자모 자음(`ㄱ`..`ㅎ`, 겹자음은 두 키)도 초성 질의로 쓸 수 있습니다.
+- 대문자 두벌식 키(`R`, `E`, `Q`, `T`, `W`, `O`, `P`)도 키열로 매치됩니다. IME로 `까`(`Rk`), `있어`(`dlTdj`)를 입력해도 매치됩니다. 그 밖의 대문자 라틴은 기존대로 자모 경로를 끕니다.
 - `lazyvimFlash.koreanChosung`을 `false`로 두면 초성 경로만 끄고 exact/자모 검색은 유지합니다.
 
 ## 설정
@@ -105,8 +108,8 @@ code --install-extension lazyvim-flash-vscode-0.5.2.vsix
 | `lazyvimFlash.multiWindow` | `true` | 일반 텍스트 탭에서 보이는 모든 분할 편집기에 전역 라벨 표시 |
 | `lazyvimFlash.labelReuse` | `true` | 검색어가 길어질 때 살아남은 위치의 이전 라벨 유지 |
 | `lazyvimFlash.labelPlacement` | `before` | 라벨 배지를 매치 시작 앞(`before`) 또는 끝 뒤(`after`)에 표시 |
-| `lazyvimFlash.koreanJamo` | `true` | 한글을 두벌식 자모 접두로 매치 (`g`→하, `gks`→한). 플래시 중 한글 입력은 무시 |
-| `lazyvimFlash.koreanChosung` | `true` | 한글을 초성 키 열로도 매치 (`gr`→한글, `r`→값, `q`→밥) |
+| `lazyvimFlash.koreanJamo` | `true` | 한글을 두벌식 자모 접두로 매치 (`g`→하, `gks`→한). 플래시 중 한글 입력은 두벌식 키열로 변환 (`한`→`gks`, `ㅁ`→`a` 라벨 선택) |
+| `lazyvimFlash.koreanChosung` | `true` | 한글을 초성 키 열로도 매치 (`gr`→한글, `r`→값, `q`→밥). 대문자 두벌식 키도 매치 (`까`→`Rk`, `있어`→`dlTdj`) |
 
 프롬프트 색은 `workbench.colorCustomizations`의 `lazyvimFlash.statusBackground`/`statusForeground`로 바꿀 수 있고, 상태 표시줄은 테마의 warning 색을 따릅니다.
 
@@ -126,7 +129,7 @@ npm run test:ui            # 데스크톱 UI 스크린샷 (Playwright CDP, xdoto
 - 픽스처: `tests/fixtures/sample.ts`
 - E2E: 599개 데이터 기반 matrix + 42개 feature/smoke/selection-entry = **641개** (0 failed)
 - 아티팩트: `tests/integration/artifacts/report.json`, `tests/ui/artifacts/*.png`
-  (`01-launch.png` … `10-origin.png`: flash, 한글 무시·자모 검색, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
+  (`01-launch.png` … `10-origin.png`: flash, 한글 입력 변환·자모 검색, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
 - VS Code 다운로드 캐시: `.vscode-test/` (gitignore)
 
 ## 제한
