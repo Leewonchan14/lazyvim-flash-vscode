@@ -27,7 +27,7 @@ const screenshotNames = [
   '01-launch.png',
   '02-flash-labels.png',
   '03-after-jump.png',
-  '04-korean-ignored.png',
+  '04-korean-input.png',
   '05-korean-jamo.png',
   '06-selection.png',
   '07-symbols.png',
@@ -273,9 +273,9 @@ async function runCdpScenario(page) {
   const decorationCount = await page.locator('span[class*="ced-"]').count();
   console.log(`[ui] DOM elements matching span[class*="ced-"]: ${decorationCount} (informational)`);
 
-  // Query `fla` excludes continuation `s`, so labels start a, d, f, ...; `a`
-  // is the first label.
-  await page.keyboard.press('a');
+  // Query `fla` excludes continuation `s`, so labels start a, d, f, ...; the
+  // compatibility jamo `ㅁ` maps to dubeolsik `a` and selects the first label.
+  await page.keyboard.insertText('ㅁ');
   status = await waitForIdleFlash(page);
   if (!status || !status.includes('FLASH')) {
     throw new Error(`status bar does not return to FLASH after the jump: ${JSON.stringify(status)}`);
@@ -288,19 +288,28 @@ async function runCdpScenario(page) {
   }
   await capture(page, '03-after-jump.png', shots);
 
-  // Korean evidence: Hangul input must be ignored while flash is active, and
-  // the same Korean text stays searchable with dubeolsik keys. Playwright's
-  // insertText is best-effort evidence; the integration suite drives
-  // compositionStart/replacePreviousChar deterministically.
+  // Korean evidence: Hangul input converts to dubeolsik keys while flash is
+  // active (`한글` → `gksrmf`), and the same Korean text stays searchable with
+  // dubeolsik keys. Playwright's insertText is best-effort evidence; the
+  // integration suite drives compositionStart/replacePreviousChar
+  // deterministically.
   await page.keyboard.press('Alt+f');
   status = await waitForStatusBar(page, 'FLASH … · 0');
   await page.keyboard.insertText('한글');
   await sleep(900);
   const koreanStatus = await flashStatusBarItemText(page);
-  if (!koreanStatus || koreanStatus.includes('한글') || !koreanStatus.includes('· 0')) {
-    throw new Error(`Hangul entered the flash query: ${JSON.stringify(koreanStatus)}`);
+  if (
+    !koreanStatus ||
+    koreanStatus.includes('한글') ||
+    !koreanStatus.includes('gksrmf')
+  ) {
+    throw new Error(`Hangul did not convert to dubeolsik keys: ${JSON.stringify(koreanStatus)}`);
   }
-  await capture(page, '04-korean-ignored.png', shots);
+  await capture(page, '04-korean-input.png', shots);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  await page.keyboard.press('Alt+f');
+  status = await waitForStatusBar(page, 'FLASH … · 0');
   await page.keyboard.type('gks', { delay: 150 });
   status = await waitForStatusBar(page, 'gks', 8_000);
   if (!status.includes('gks')) {
