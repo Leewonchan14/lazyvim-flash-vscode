@@ -56,7 +56,8 @@ No other contributed settings.
 `computeFlashHits` reads only the captured editor.
 
 - Active editor change away → cancel; same editor → keep.
-- Text document change → cancel.
+- Edit to a document that has labels → cancel. Edits to other documents and
+  dirty-state events keep flash.
 - Configuration change while flashing → recompute; otherwise refresh status
   visibility.
 - Cursor style is never modified.
