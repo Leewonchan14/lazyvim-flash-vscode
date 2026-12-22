@@ -13,7 +13,7 @@ Status: 구현 명세. 대상 repo `~/projects/lazyvim-flash-vscode`, 기준 `ma
 
 기존(v0.5.2) 계약: `handleType` 이 `stripHangulText` 로 한글을 버리고, `compositionStart`/`compositionEnd`/`replacePreviousChar` 는 flash 중 no-op, 한글 검색은 ASCII 두벌식/초성 키로만.
 
-## 0.1 개정 — 조합 중 라벨 선택 (Unreleased)
+## 0.1 개정 — 조합 중 라벨 선택 (v0.5.4)
 
 아래 §1.3, §3.4, §4 의 "`compositionEnd` 까지 보류" 계약은 다음으로 대체한다.
 
