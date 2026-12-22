@@ -49,6 +49,13 @@ const NO_SCOPE_MESSAGE = 'flash: 스코프를 찾을 수 없습니다';
 
 const MAX_ORIGIN_ENTRIES = 30;
 
+/**
+ * How long a composing jamo that matches a label waits for the syllable to
+ * grow before it selects the label. IMEs keep a lone jamo composing until the
+ * next key, so waiting for `compositionEnd` alone would leave the caret stuck.
+ */
+const COMPOSITION_LABEL_HOLD_MS = 250;
+
 /** Hit with the extra metadata scope mode needs (multi-line range). */
 interface InternalHit extends SearchHit {
   endLine?: number;
@@ -60,6 +67,14 @@ interface OriginEntry {
   document: vscode.TextDocument;
   viewColumn: vscode.ViewColumn | undefined;
   selections: vscode.Selection[];
+}
+
+/** Payload of VS Code's `compositionType` command. */
+interface CompositionTypeArgs {
+  text: string;
+  replacePrevCharCnt: number;
+  replaceNextCharCnt: number;
+  positionDelta: number;
 }
 
 /** Minimal structural view of the symbol values providers return. */
@@ -179,8 +194,15 @@ class Controller implements vscode.Disposable {
   private composing = false;
   private compositionBase = '';
   private compositionTail = '';
-  /** Single-key composition tail held back because it matches a label. */
+  /** Newest composition key, held back because it matches a label. */
   private pendingCompositionKey: string | null = null;
+  /** Selects the pending label when the syllable stops growing. */
+  private pendingCompositionTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Flash ended while the IME was still composing: the rest of that
+   * composition belongs to flash and must not reach the document.
+   */
+  private drainingComposition = false;
   /** Jamo/chosung hit positions from the previous text recompute. */
   private previousKoreanKeys = new Set<string>();
 
@@ -188,7 +210,7 @@ class Controller implements vscode.Disposable {
     this.subscriptions.push(
       vscode.window.onDidChangeActiveTextEditor((next) => this.onActiveEditorChanged(next)),
       vscode.window.onDidChangeTextEditorSelection((event) => this.onSelectionChanged(event)),
-      vscode.workspace.onDidChangeTextDocument(() => this.onDocumentChanged()),
+      vscode.workspace.onDidChangeTextDocument((event) => this.onDocumentChanged(event)),
       vscode.workspace.onDidChangeConfiguration((event) => this.onConfigurationChanged(event))
     );
     this.syncUi();
@@ -227,6 +249,7 @@ class Controller implements vscode.Disposable {
       await this.handleFlashText(keys);
       return undefined;
     }
+    this.drainingComposition = false;
     return vscode.commands.executeCommand('default:type', args ?? { text });
   }
 
@@ -236,9 +259,10 @@ class Controller implements vscode.Disposable {
       this.composing = false;
       this.compositionBase = this.flash.query;
       this.compositionTail = '';
-      this.pendingCompositionKey = null;
+      this.clearPendingKey();
       return undefined;
     }
+    this.drainingComposition = false;
     return vscode.commands.executeCommand('default:compositionStart');
   }
 
@@ -255,6 +279,10 @@ class Controller implements vscode.Disposable {
         return undefined;
       }
       this.resetComposition();
+      return undefined;
+    }
+    if (this.drainingComposition) {
+      this.drainingComposition = false;
       return undefined;
     }
     return vscode.commands.executeCommand('default:compositionEnd');
@@ -279,10 +307,26 @@ class Controller implements vscode.Disposable {
       }
       return undefined;
     }
+    if (this.drainingComposition) return undefined;
     return vscode.commands.executeCommand(
       'default:replacePreviousChar',
       args ?? { text: '', replaceCharCnt: 0 }
     );
+  }
+
+  /**
+   * VS Code sends composition updates through `compositionType` instead of
+   * `replacePreviousChar` when the caret is not right after the composed text,
+   * e.g. once a label jump moved it.
+   */
+  async handleCompositionType(args: CompositionTypeArgs | undefined): Promise<unknown> {
+    if ((this.phase === 'flash' && this.flash) || this.drainingComposition) {
+      return this.handleReplacePreviousChar({
+        text: args?.text,
+        replaceCharCnt: args?.replacePrevCharCnt,
+      });
+    }
+    return vscode.commands.executeCommand('default:compositionType', args);
   }
 
   startFlash(): void {
@@ -478,7 +522,7 @@ class Controller implements vscode.Disposable {
     primary.editor.selections = [...unique.values()];
     this.phase = 'off';
     this.flash = null;
-    this.resetComposition();
+    this.drainComposition();
     this.clearDecorations();
     this.syncUi();
   }
@@ -550,6 +594,7 @@ class Controller implements vscode.Disposable {
     anchor: vscode.Position | null
   ): FlashSession {
     this.resetComposition();
+    this.drainingComposition = false;
     this.previousKoreanKeys.clear();
     this.clearDecorations();
     const session: FlashSession = {
@@ -994,7 +1039,7 @@ class Controller implements vscode.Disposable {
 
     this.phase = 'off';
     this.flash = null;
-    this.resetComposition();
+    this.drainComposition();
     this.clearDecorations();
 
     let editor = targetEditor;
@@ -1065,7 +1110,7 @@ class Controller implements vscode.Disposable {
     const session = this.flash;
     if (!session) return;
     this.composing = true;
-    this.pendingCompositionKey = null;
+    this.clearPendingKey();
     this.compositionTail = text;
     this.applyCompositionTail();
   }
@@ -1074,23 +1119,44 @@ class Controller implements vscode.Disposable {
   private applyCompositionTail(): void {
     const session = this.flash;
     if (!session) return;
-    const keys = hangulToKeys(this.compositionTail);
-    if (keys.length === 1 && this.findLabel(session, keys) !== undefined) {
-      // A lone jamo matching a current label may be a label selection; hold it
-      // until the composition commits or grows into a larger syllable.
-      this.pendingCompositionKey = keys;
-      if (session.query !== this.compositionBase) {
-        session.query = this.compositionBase;
-        this.recompute();
-      }
+    const next = this.compositionBase + hangulToKeys(this.compositionTail);
+    // The key this update added on top of the query, if it is exactly one:
+    // a new jamo (`ㅁ`) or a final consonant joining the syllable (하 → 함).
+    const added = next.startsWith(session.query) ? next.slice(session.query.length) : '';
+    if (added.length === 1 && this.findLabel(session, added) !== undefined) {
+      // It may select the label or start/extend a syllable. Keep the query and
+      // labels as they are until the syllable grows, commits or stays put.
+      this.holdPendingKey(session, added);
       return;
     }
-    this.pendingCompositionKey = null;
-    const next = this.compositionBase + keys;
+    this.clearPendingKey();
     if (session.query !== next) {
       session.query = next;
       this.recompute();
     }
+  }
+
+  /** Hold a label key; it selects the label unless the syllable grows. */
+  private holdPendingKey(session: FlashSession, key: string): void {
+    if (this.pendingCompositionKey === key) return;
+    this.clearPendingKey();
+    this.pendingCompositionKey = key;
+    // Only text/symbol sessions have a query the syllable could extend.
+    const hasQuery = session.mode === 'text' || session.mode === 'symbol';
+    this.pendingCompositionTimer = setTimeout(
+      () => {
+        if (this.flash !== session || this.pendingCompositionKey !== key) return;
+        this.clearPendingKey();
+        void this.handleFlashText(key);
+      },
+      hasQuery ? COMPOSITION_LABEL_HOLD_MS : 0
+    );
+  }
+
+  private clearPendingKey(): void {
+    clearTimeout(this.pendingCompositionTimer);
+    this.pendingCompositionTimer = undefined;
+    this.pendingCompositionKey = null;
   }
 
   /** Commit the in-flight IME text into the query and clear IME state. */
@@ -1111,12 +1177,18 @@ class Controller implements vscode.Disposable {
     this.composing = false;
     this.compositionBase = '';
     this.compositionTail = '';
-    this.pendingCompositionKey = null;
+    this.clearPendingKey();
+  }
+
+  /** End-of-session reset: swallow what is left of a running composition. */
+  private drainComposition(): void {
+    if (this.compositionActive || this.composing) this.drainingComposition = true;
+    this.resetComposition();
   }
 
   private cancelFlash(): void {
-    this.resetComposition();
     if (!this.flash) return;
+    this.drainComposition();
     this.phase = 'off';
     this.flash = null;
     this.clearDecorations();
@@ -1187,8 +1259,14 @@ class Controller implements vscode.Disposable {
     this.lastFocusedEditor = event.textEditor;
   }
 
-  private onDocumentChanged(): void {
-    if (this.flash) this.cancelFlash();
+  private onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
+    const session = this.flash;
+    // Dirty-state events carry no edits, and edits to documents without labels
+    // (background files, output channels) cannot invalidate a hit.
+    if (!session || event.contentChanges.length === 0) return;
+    if (session.surfaces.some((surface) => surface.editor.document === event.document)) {
+      this.cancelFlash();
+    }
   }
 
   private onConfigurationChanged(event: vscode.ConfigurationChangeEvent): void {
@@ -1264,6 +1342,13 @@ export function activate(context: vscode.ExtensionContext): void {
             'default:replacePreviousChar',
             args ?? { text: '', replaceCharCnt: 0 }
           );
+        }
+      ),
+      vscode.commands.registerCommand(
+        'compositionType',
+        (args: CompositionTypeArgs | undefined) => {
+          if (activeController) return activeController.handleCompositionType(args);
+          return vscode.commands.executeCommand('default:compositionType', args);
         }
       )
     );

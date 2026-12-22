@@ -30,7 +30,7 @@ describe the implemented surface.
   so cancelling restores it by construction.
 - Switching the active editor away from the captured editor cancels flash.
   Switching back to the same editor while still flashing is a no-op.
-- Any document change cancels flash.
+- An edit to a flashed document cancels flash; other documents do not.
 
 ## Search
 

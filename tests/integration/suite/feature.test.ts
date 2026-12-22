@@ -943,6 +943,201 @@ describe('feature', () => {
     }
   });
 
+  it('lone-jamo composition jumps to its label without compositionEnd', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+
+      // macOS/Windows IMEs keep a lone jamo composing until the next key.
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅁ', replaceCharCnt: 0 });
+
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'composing ㅁ did not jump to label a'
+      );
+      assert.equal((await debugState()).phase, 'off');
+
+      // The IME commits later; that text must not reach the document.
+      // VS Code uses compositionType because the jump moved the caret.
+      await exec('compositionType', {
+        text: 'ㅁ',
+        replacePrevCharCnt: 0,
+        replaceNextCharCnt: 1,
+        positionDelta: 0,
+      });
+      await exec('compositionEnd');
+      await tick();
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      // Typing works normally again after the drained composition.
+      await typeText(editor, 'X');
+      assert.equal(editor.document.getText(), `X${content}`);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('a label key that joins the syllable as a final consonant still jumps', async () => {
+    const content = '하나 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅎ', replaceCharCnt: 0 });
+      await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
+      const state = await debugState();
+      assert.equal(state.query, 'gk');
+      assert.equal(state.hits[0]?.label, 'a');
+
+      await exec('replacePreviousChar', { text: '함', replaceCharCnt: 1 });
+      assert.equal((await debugState()).query, 'gk', 'held label key must keep the query');
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        '함 did not select label a'
+      );
+      await exec('compositionEnd');
+      await tick();
+      assert.equal((await debugState()).phase, 'off');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('a held label key that grows into the next syllable extends the query', async () => {
+    const content = '하나 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅎ', replaceCharCnt: 0 });
+      await exec('replacePreviousChar', { text: '하', replaceCharCnt: 1 });
+      await exec('replacePreviousChar', { text: '함', replaceCharCnt: 1 });
+      await exec('replacePreviousChar', { text: '하마', replaceCharCnt: 1 });
+
+      // Longer than the hold window: a stale timer must not jump.
+      await tick(400);
+      const state = await debugState();
+      assert.equal(state.phase, 'flash');
+      assert.equal(state.query, 'gkak');
+      assertPosition(editor.selection.active, 0, content.length, 'growing syllable must not jump');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await exec('compositionEnd');
+      await closeActiveEditor();
+    }
+  });
+
+  it('line hints accept a composing jamo as a label', async () => {
+    const content = 'one\ntwo\nthree\n';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, 0);
+      await tick(60);
+      await exec('lazyvimFlash.lineHints');
+      const target = (await debugState()).hits.find((hit) => hit.label === 's');
+      assert.ok(target, 'expected line label s');
+
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㄴ', replaceCharCnt: 0 });
+      const at = { line: target.line, character: target.start };
+      assert.ok(await waitForSelection(editor, at, at), 'composing ㄴ did not jump to label s');
+      await exec('compositionEnd');
+      await tick();
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('Escape during composition keeps the rest of it out of the document', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅎ', replaceCharCnt: 0 });
+      await escape();
+      await exec('replacePreviousChar', { text: 'ㅎ', replaceCharCnt: 1 });
+      await exec('compositionEnd');
+      await tick();
+      assert.equal((await debugState()).phase, 'off');
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('edits to a document without labels keep flash and its labels alive', async () => {
+    const background = await vscode.workspace.openTextDocument({
+      content: 'background',
+      language: 'plaintext',
+    });
+    const content = 'flash one\nflash two\n';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 2, 0);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'fla');
+      const target = (await debugState()).hits.find((hit) => hit.line === 0);
+      assert.ok(target, 'expected a label on the first line');
+
+      const change = new vscode.WorkspaceEdit();
+      change.insert(background.uri, new vscode.Position(0, 0), 'agent ');
+      assert.ok(await vscode.workspace.applyEdit(change));
+      await tick(60);
+      assert.equal((await debugState()).phase, 'flash', 'a background edit must not cancel flash');
+
+      await typeText(editor, target.label);
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'label jump after a background edit did not settle'
+      );
+      assertScratchPristine(editor, content, dirtyAtEntry);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('an edit to the flashed document still cancels flash', async () => {
+    const editor = await openScratch('flash one\n');
+    try {
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'fla');
+      assert.equal((await debugState()).phase, 'flash');
+      await editor.edit((builder) => builder.insert(new vscode.Position(1, 0), 'x'));
+      await tick();
+      assert.equal((await debugState()).phase, 'off');
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
   it('korean IME composition mirrors dubeolsik keys in the query without jumping', async () => {
     const content = '한글 값 밥';
     const editor = await openScratch(content);

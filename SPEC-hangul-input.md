@@ -13,6 +13,15 @@ Status: 구현 명세. 대상 repo `~/projects/lazyvim-flash-vscode`, 기준 `ma
 
 기존(v0.5.2) 계약: `handleType` 이 `stripHangulText` 로 한글을 버리고, `compositionStart`/`compositionEnd`/`replacePreviousChar` 는 flash 중 no-op, 한글 검색은 ASCII 두벌식/초성 키로만.
 
+## 0.1 개정 — 조합 중 라벨 선택 (v0.5.4)
+
+아래 §1.3, §3.4, §4 의 "`compositionEnd` 까지 보류" 계약은 다음으로 대체한다.
+
+- IME 는 단독 자모를 다음 키가 올 때까지 조합 상태로 두므로, `compositionEnd` 만 기다리면 라벨을 눌러도 커서가 움직이지 않는다.
+- 조합 갱신이 검색어에 **정확히 한 키**를 더하고 그 키가 현재 라벨이면 보류한다. 단독 자모(`ㅁ`)와 받침(`하`→`함`) 모두 해당한다.
+- 보류 중 음절이 자라면 검색어로 이어간다. `COMPOSITION_LABEL_HOLD_MS`(250ms) 동안 그대로거나 `compositionEnd` 가 오면 라벨을 선택한다. 검색어가 없는 line/word/scope 모드는 기다리지 않는다.
+- 조합 중에 flash 가 끝나면 그 조합의 나머지 `replacePreviousChar`/`compositionType`/`compositionEnd` 는 버린다. 점프로 커서가 옮겨지면 VS Code 는 `replacePreviousChar` 대신 `compositionType` 을 보낸다.
+
 ## 1. 새 계약 요약
 
 1. flash 중 들어오는 한글 텍스트는 **두벌식 영문 키열로 변환**되어 일반 영문 입력과 똑같이 처리된다: `한`→`gks`, `한글`→`gksrmf`, 호환 자모 `ㅁ`→`a`.
