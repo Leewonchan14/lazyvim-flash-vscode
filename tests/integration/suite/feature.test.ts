@@ -984,6 +984,133 @@ describe('feature', () => {
     }
   });
 
+  it('leftover Hangul type after a composing label jump is swallowed', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅁ', replaceCharCnt: 0 });
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'composing ㅁ did not jump to label a'
+      );
+
+      await exec('type', { text: 'ㅁ' });
+      await tick();
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      // Non-Hangul typing releases the drain and types normally.
+      await typeText(editor, 'X');
+      assert.equal(editor.document.getText(), `X${content}`);
+      assert.equal((await debugState()).phase, 'off');
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('compositionEnd then a leftover replacePreviousChar after a composing label jump is swallowed', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅁ', replaceCharCnt: 0 });
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'composing ㅁ did not jump to label a'
+      );
+
+      await exec('compositionEnd');
+      await exec('replacePreviousChar', { text: 'ㅁonst beta = ', replaceCharCnt: 13 });
+      await tick();
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await typeText(editor, 'X');
+      assert.equal(editor.document.getText(), `X${content}`);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('compositionEnd then a leftover compositionType after a composing label jump is swallowed', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅁ', replaceCharCnt: 0 });
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'composing ㅁ did not jump to label a'
+      );
+
+      await exec('compositionEnd');
+      await exec('compositionType', {
+        text: 'ㅁ',
+        replacePrevCharCnt: 0,
+        replaceNextCharCnt: 1,
+        positionDelta: 0,
+      });
+      await tick();
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await exec('compositionStart');
+      await tick();
+      await typeText(editor, 'X');
+      assert.equal(editor.document.getText(), `X${content}`);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
+  it('Hangul type stay swallowed until a fresh composition starts', async () => {
+    const content = '한글 값 밥';
+    const editor = await openScratch(content);
+    const dirtyAtEntry = editor.document.isDirty;
+    try {
+      setCursor(editor, 0, content.length);
+      await tick(60);
+      await exec('lazyvimFlash.flash');
+      await typeText(editor, 'gks');
+      await exec('compositionStart');
+      await exec('replacePreviousChar', { text: 'ㅁ', replaceCharCnt: 0 });
+      assert.ok(
+        await waitForSelection(editor, { line: 0, character: 0 }, { line: 0, character: 0 }),
+        'composing ㅁ did not jump to label a'
+      );
+
+      await exec('type', { text: 'ㅁ' });
+      await exec('type', { text: '한' });
+      await exec('compositionEnd');
+      await tick();
+      assertScratchPristine(editor, content, dirtyAtEntry);
+
+      await exec('compositionStart');
+      await tick();
+      await typeText(editor, 'X');
+      assert.equal(editor.document.getText(), `X${content}`);
+    } finally {
+      await escape();
+      await closeActiveEditor();
+    }
+  });
+
   it('a label key that joins the syllable as a final consonant still jumps', async () => {
     const content = '하나 값 밥';
     const editor = await openScratch(content);

@@ -201,6 +201,7 @@ class Controller implements vscode.Disposable {
   /**
    * Flash ended while the IME was still composing: the rest of that
    * composition belongs to flash and must not reach the document.
+   * Drain is released only by a new `compositionStart` or a non-Hangul `type`.
    */
   private drainingComposition = false;
   /** Jamo/chosung hit positions from the previous text recompute. */
@@ -249,7 +250,11 @@ class Controller implements vscode.Disposable {
       await this.handleFlashText(keys);
       return undefined;
     }
-    this.drainingComposition = false;
+    if (this.drainingComposition) {
+      if (text.length === 0) return undefined;
+      if (isHangulText(text)) return undefined; // leftover composition commit — never reach the document
+      this.drainingComposition = false;
+    }
     return vscode.commands.executeCommand('default:type', args ?? { text });
   }
 
@@ -281,10 +286,7 @@ class Controller implements vscode.Disposable {
       this.resetComposition();
       return undefined;
     }
-    if (this.drainingComposition) {
-      this.drainingComposition = false;
-      return undefined;
-    }
+    if (this.drainingComposition) return undefined; // do not release: commit deltas may still arrive
     return vscode.commands.executeCommand('default:compositionEnd');
   }
 
@@ -320,12 +322,13 @@ class Controller implements vscode.Disposable {
    * e.g. once a label jump moved it.
    */
   async handleCompositionType(args: CompositionTypeArgs | undefined): Promise<unknown> {
-    if ((this.phase === 'flash' && this.flash) || this.drainingComposition) {
+    if (this.phase === 'flash' && this.flash) {
       return this.handleReplacePreviousChar({
         text: args?.text,
         replaceCharCnt: args?.replacePrevCharCnt,
       });
     }
+    if (this.drainingComposition) return undefined; // leftover composition — swallow and keep draining
     return vscode.commands.executeCommand('default:compositionType', args);
   }
 
