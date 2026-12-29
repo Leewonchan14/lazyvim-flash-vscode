@@ -22,7 +22,7 @@ Status: 구현 명세. 대상 repo `~/projects/lazyvim-flash-vscode`, 기준 `ma
 - 보류 중 음절이 자라면 검색어로 이어간다. `COMPOSITION_LABEL_HOLD_MS`(250ms) 동안 그대로거나 `compositionEnd` 가 오면 라벨을 선택한다. 검색어가 없는 line/word/scope 모드는 기다리지 않는다.
 - 조합 중에 flash 가 끝나면 그 조합의 나머지 `replacePreviousChar`/`compositionType`/`compositionEnd` 는 버린다. 점프로 커서가 옮겨지면 VS Code 는 `replacePreviousChar` 대신 `compositionType` 을 보낸다.
 
-## 0.2 개정 — 조합 drain 해제 규칙 (Unreleased)
+## 0.2 개정 — 조합 drain 해제 규칙 (v0.5.5)
 
 §0.1 의 "나머지 조합 이벤트는 버린다"를 다음처럼 구체화한다(v0.5.5).
 

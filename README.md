@@ -28,7 +28,7 @@
 VSIX로 설치합니다.
 
 ```sh
-code --install-extension lazyvim-flash-vscode-0.5.4.vsix
+code --install-extension lazyvim-flash-vscode-0.5.5.vsix
 ```
 
 또는 VS Code에서 **확장 → `...` → VSIX에서 설치**를 선택합니다.
@@ -128,7 +128,7 @@ npm run test:ui            # 데스크톱 UI 스크린샷 (Playwright CDP, xdoto
 ```
 
 - 픽스처: `tests/fixtures/sample.ts`
-- E2E: 599개 데이터 기반 matrix + 56개 feature/smoke/selection-entry = **655개** (0 failed)
+- E2E: 599개 데이터 기반 matrix + 60개 feature/smoke/selection-entry = **659개** (0 failed)
 - 아티팩트: `tests/integration/artifacts/report.json`, `tests/ui/artifacts/*.png`
   (`01-launch.png` … `10-origin.png`: flash, 한글 입력 변환·자모 검색, 선택 모드, 심볼, 줄/단어 hint, 원점 복귀)
 - VS Code 다운로드 캐시: `.vscode-test/` (gitignore)
